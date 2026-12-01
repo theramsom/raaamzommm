@@ -1,5 +1,81 @@
 # Study Hub
 
+## Cuentas persistentes con Python
+
+El registro, el inicio de sesión y el perfil usan ahora Python + Flask + SQLite.
+La base `backend/data/accounts.sqlite3` conserva cada correo junto a su hash de
+contraseña (scrypt). Las contraseñas originales no se guardan ni se envían de
+vuelta al navegador. Las sesiones usan cookies HttpOnly y duran hasta 30 días;
+cerrar sesión las revoca. Borrar los datos del navegador cierra la sesión, pero
+no elimina la cuenta del servidor.
+
+Desde PowerShell en la raíz del proyecto:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt
+.\.venv\Scripts\python.exe backend/accounts_server.py
+```
+
+Abre **http://localhost:5000**. Para las cuentas, utiliza esta dirección en vez de
+abrir `index.html` como archivo o usar Live Server. El servidor publica únicamente
+el HTML, CSS, JavaScript e imágenes; no publica `.env` ni la base de datos.
+Las clases y la IA conservan su backend Node en el puerto 3000.
+
+### Otro celular en la misma red
+
+Inicia Python con acceso a la red local:
+
+```powershell
+$env:STUDY_HOST = "0.0.0.0"
+.\.venv\Scripts\python.exe backend/accounts_server.py
+```
+
+En el celular abre `http://IP-DE-TU-LAPTOP:5000`, sustituyendo la IP por la IPv4
+de tu laptop. Ambos dispositivos deben estar en la misma Wi-Fi y la laptop debe
+permanecer encendida. Si Windows bloquea el puerto, configura acceso únicamente
+para tu red privada. No cambies `localhost` por la IP en cada teléfono: todos
+deben abrir la misma dirección del servidor.
+
+### Acceso desde cualquier lugar
+
+Hace falta alojar este backend en un servidor con HTTPS y almacenamiento
+persistente. Configura `STUDY_HOST=0.0.0.0`, `STUDY_PORT` con el puerto del hosting,
+`STUDY_COOKIE_SECURE=1` y `STUDY_ACCOUNTS_DB` apuntando a un disco persistente.
+Estas variables se leen del entorno de Python, no de `backend/.env` (ese archivo
+lo usa Node). Waitress sirve la aplicación. No uses SQLite sobre un disco efímero
+ni instancias con bases independientes. Conserva copias de seguridad de la base
+en un lugar privado. El proyecto todavía no está publicado en internet.
+
+### Alcance y cuentas anteriores
+
+- Las cuentas nuevas y los cambios de perfil se comparten entre dispositivos
+  que acceden al mismo servidor. Crear otra instancia con otra base crea un
+  conjunto distinto de cuentas.
+- Las tareas, la pizarra y las métricas siguen guardándose en cada navegador;
+  iniciar sesión en otro aparato no las sincroniza.
+- Las cuentas creadas antes de este cambio eran locales: **no se importan
+  automáticamente**. Debes registrarlas una vez en el nuevo servidor. Sus datos
+  antiguos no se borran, pero quedan vinculados al identificador local anterior.
+  Exporta una copia desde la versión anterior si necesitas conservarlos para
+  una migración posterior. Restaurar una copia local no crea cuentas en Python.
+- La opción de profesor sigue siendo un tipo de cuenta elegido por el usuario,
+  no una acreditación de identidad docente.
+
+Pruebas del registro, persistencia, sesiones, perfiles y protecciones:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s backend -p test_accounts.py -v
+```
+
+Detalles de implementación: [hashes de Werkzeug](https://werkzeug.palletsprojects.com/en/stable/utils/#werkzeug.security.generate_password_hash)
+y [SQLite de Python](https://docs.python.org/3/library/sqlite3.html).
+
+---
+
+La descripción histórica a continuación corresponde a la versión anterior;
+para ejecutar las cuentas actuales utiliza las instrucciones de Python de arriba.
+
 Study Hub es una aplicación web para estudiantes que centraliza la organización académica, el control del tiempo de estudio y la gestión de tareas en una sola interfaz. Su propósito es facilitar la planificación personal, mejorar la productividad y ofrecer apoyo educativo mediante una herramienta visual, clara y funcional.
 
 > [!IMPORTANT]

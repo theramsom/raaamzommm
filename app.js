@@ -34,6 +34,57 @@ let currentAccount =
         "studyCurrentAccount"
     ) || null;
 
+// La identidad activa siempre se confirma con el servidor, no con el caché local.
+let verifiedAccountId = null;
+
+async function authRequest(endpoint, method = "GET", body){
+    if(location.protocol === "file:"){
+        throw new Error("Abre la app desde http://localhost:5000 con el servidor Python encendido.");
+    }
+    let response;
+    try{
+        response = await fetch(`/api/auth/${endpoint}`, {
+            method,
+            credentials:"same-origin",
+            headers:method === "GET" ? {} : {"Content-Type":"application/json"},
+            body:method === "GET" ? undefined : JSON.stringify(body || {}),
+            signal:AbortSignal.timeout(15000)
+        });
+    }catch(error){
+        throw new Error("No se pudo conectar con el servidor de cuentas. Comprueba que esté encendido.");
+    }
+    const data = await response.json().catch(() => ({}));
+    if(!response.ok){
+        const error = new Error(data.error || "No se pudo completar la solicitud. Abre la app desde el servidor Python.");
+        error.status = response.status;
+        throw error;
+    }
+    return data;
+}
+
+function rememberServerAccount(account){
+    // El navegador conserva solamente datos públicos del perfil.
+    const index = accounts.findIndex(item => String(item.id) === String(account.id));
+    if(index < 0) accounts.push(account);
+    else accounts[index] = account;
+    writeJSON("studyAccounts", accounts);
+    return account;
+}
+
+async function restoreServerSession(){
+    currentAccount = null;
+    localStorage.removeItem("studyCurrentAccount");
+    try{
+        const {account} = await authRequest("me");
+        rememberServerAccount(account);
+        currentAccount = String(account.id);
+        verifiedAccountId = currentAccount;
+        localStorage.setItem("studyCurrentAccount", currentAccount);
+    }catch(error){
+        if(error.status !== 401 && location.protocol !== "file:") toast(error.message);
+    }
+}
+
 let currentPage = "home";
 
 let historyPages = ["home"];
@@ -500,13 +551,15 @@ function saveUserData(){
 
 document.addEventListener(
     "DOMContentLoaded",
-    () => {
+    async () => {
 
         setupNavigation();
 
         setupFilters();
 
         setupCanvas();
+
+        await restoreServerSession();
 
         const activeAccount =
             accounts.find(
@@ -574,7 +627,7 @@ function enterApp(){
                 String(currentAccount)
         );
 
-    if(!account){
+    if(!account || verifiedAccountId !== String(account.id)){
         openAccountPage("register");
         return;
     }
@@ -696,187 +749,52 @@ function togglePasswordVisibility(inputId, button){
 
 }
 
-function bytesToHex(bytes){
-
-    return Array.from(
-        bytes,
-        byte => byte.toString(16).padStart(2, "0")
-    ).join("");
-
-}
-
-async function hashPassword(password, saltHex, iterations = 210000){
-
-    if(!window.crypto || !window.crypto.subtle){
-        throw new Error(
-            "El navegador no ofrece almacenamiento seguro de contraseñas. Usa localhost o una conexión HTTPS."
-        );
-    }
-
-    const salt =
-        Uint8Array.from(
-            saltHex.match(/.{2}/g) || [],
-            byte => parseInt(byte, 16)
-        );
-
-    if(salt.length !== 16){
-        throw new Error("No se pudo validar la contraseña de esta cuenta.");
-    }
-
-    const key =
-        await crypto.subtle.importKey(
-            "raw",
-            new TextEncoder().encode(password),
-            "PBKDF2",
-            false,
-            ["deriveBits"]
-        );
-
-    const digest =
-        await crypto.subtle.deriveBits(
-            {
-                name:"PBKDF2",
-                hash:"SHA-256",
-                salt,
-                iterations
-            },
-            key,
-            256
-        );
-
-    return bytesToHex(new Uint8Array(digest));
-
-}
-
 async function registerAccount(event){
-
     event.preventDefault();
-
-    const name =
-        document.getElementById("registerName").value.trim();
-    const emailInput =
-        document.getElementById("registerEmail");
-    const email =
-        emailInput.value.trim().toLowerCase();
-    const password =
-        document.getElementById("registerPassword").value;
-    const passwordConfirm =
-        document.getElementById("registerPasswordConfirm").value;
-    const accountTypeInput =
-        document.querySelector('input[name="accountType"]:checked');
-
-    if(!name || !email || !emailInput.checkValidity() || !accountTypeInput){
-        toast("Completa los campos obligatorios y elige un tipo de cuenta.");
+    const form = event.currentTarget;
+    const button = form.querySelector('[type="submit"]');
+    if(button.disabled) return;
+    const password = document.getElementById("registerPassword").value;
+    if(password !== document.getElementById("registerPasswordConfirm").value){
+        toast("Las contrase\u00f1as no coinciden.");
         return;
     }
-
-    if(password.length < 8){
-        toast("La contraseña debe tener al menos 8 caracteres.");
-        return;
-    }
-
-    if(password !== passwordConfirm){
-        toast("Las contraseñas no coinciden.");
-        return;
-    }
-
-    const existingAccount =
-        accounts.find(
-            account =>
-                String(account.email || "").trim().toLowerCase() === email
-        );
-
-    if(existingAccount && existingAccount.passwordHash){
-        toast("Ya existe una cuenta con ese correo. Inicia sesión.");
-        document.getElementById("loginEmail").value = email;
-        showAccessMode("login");
-        return;
-    }
-
+    const accountType = document.querySelector('input[name="accountType"]:checked')?.value;
+    button.disabled = true;
     try{
-
-        const salt =
-            bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
-        const passwordHash =
-            await hashPassword(password, salt);
-        const account =
-            existingAccount || {
-                id:crypto.randomUUID
-                    ? crypto.randomUUID()
-                    : `${Date.now()}-${Math.random().toString(16).slice(2)}`,
-                email
-            };
-
-        Object.assign(account, {
-            name,
-            email,
+        const {account} = await authRequest("register", "POST", {
+            name:document.getElementById("registerName").value.trim(),
+            email:document.getElementById("registerEmail").value.trim().toLowerCase(),
             grade:document.getElementById("registerGrade").value,
-            accountType:accountTypeInput.value,
-            passwordSalt:salt,
-            passwordHash,
-            passwordIterations:210000
+            password,
+            accountType
         });
-
-        if(!existingAccount){
-            accounts.push(account);
-        }
-
-        writeJSON("studyAccounts", accounts);
-        renderAccounts();
-        document.getElementById("registerForm").reset();
-        showLanding();
-        toast("Cuenta creada correctamente. Ya puedes iniciar sesión.");
-
+        rememberServerAccount(account);
+        form.reset();
+        document.getElementById("loginEmail").value = account.email;
+        showAccessMode("login");
+        toast("Cuenta guardada en el servidor. Ya puedes iniciar sesi\u00f3n.");
     }catch(error){
-
-        console.error("No se pudo crear la cuenta:", error);
-        toast(error.message || "No se pudo crear la cuenta.");
-
+        toast(error.message);
+    }finally{
+        button.disabled = false;
     }
-
 }
 
 async function loginAccount(event){
-
     event.preventDefault();
-
-    const email =
-        document.getElementById("loginEmail").value.trim().toLowerCase();
-    const password =
-        document.getElementById("loginPassword").value;
-    const account =
-        accounts.find(
-            item =>
-                String(item.email || "").trim().toLowerCase() === email
-        );
-
-    if(!account){
-        toast("No encontramos una cuenta con ese correo. Regístrate para continuar.");
-        return;
-    }
-
-    if(!account.passwordHash || !account.passwordSalt){
-        document.getElementById("registerEmail").value = email;
-        showAccessMode("register");
-        toast("Esta cuenta anterior no tiene contraseña. Completa el registro con el mismo correo para conservar tus datos.");
-        return;
-    }
-
+    const form = event.currentTarget;
+    const button = form.querySelector('[type="submit"]');
+    if(button.disabled) return;
+    button.disabled = true;
     try{
-
-        const passwordHash =
-            await hashPassword(
-                password,
-                account.passwordSalt,
-                Number(account.passwordIterations) || 210000
-            );
-
-        if(passwordHash !== account.passwordHash){
-            toast("El correo o la contraseña no son correctos.");
-            return;
-        }
-
+        const {account} = await authRequest("login", "POST", {
+            email:document.getElementById("loginEmail").value.trim().toLowerCase(),
+            password:document.getElementById("loginPassword").value
+        });
+        rememberServerAccount(account);
         currentAccount = String(account.id);
+        verifiedAccountId = currentAccount;
         localStorage.setItem("studyCurrentAccount", currentAccount);
         loadUserData();
         loadProfile();
@@ -886,23 +804,16 @@ async function loginAccount(event){
         renderClasses();
         undoStack = [];
         redoStack = [];
-        document.getElementById("loginForm").reset();
+        form.reset();
         enterApp();
-        toast("Sesión iniciada correctamente.");
-
+        toast("Sesi\u00f3n iniciada correctamente.");
     }catch(error){
-
-        console.error("No se pudo iniciar sesión:", error);
-        toast(error.message || "No se pudo iniciar sesión.");
-
+        toast(error.message);
+    }finally{
+        button.disabled = false;
     }
-
 }
 
-
-/* =========================
-   NAVEGACIÓN
-========================= */
 
 function setupNavigation(){
 
@@ -2663,7 +2574,7 @@ function clearCanvas(){
    CUENTAS DEL PERFIL
 ========================= */
 
-function saveAccount(){
+async function saveAccount(){
 
     const account =
         accounts.find(
@@ -2725,9 +2636,13 @@ function saveAccount(){
         return;
     }
 
-    account.name = name;
-    account.email = email;
-    account.grade = grade;
+    try{
+        const result = await authRequest("me", "PATCH", {name,email,grade});
+        Object.assign(account, result.account);
+    }catch(error){
+        toast(error.message);
+        return;
+    }
 
     studyUsers.forEach(
         user => {
@@ -2788,7 +2703,7 @@ function saveAccount(){
    ELIMINAR CUENTA
 ========================= */
 
-function deleteCurrentAccount(){
+async function deleteCurrentAccount(){
 
     if(!currentAccount){
 
@@ -2813,10 +2728,18 @@ function deleteCurrentAccount(){
 
     const confirmed =
         confirm(
-            `¿Seguro que quieres eliminar la cuenta de "${account.name}"?\n\nSe eliminarán también sus tareas, horas, rendimiento y pizarra de este navegador.`
+            `¿Seguro que quieres eliminar la cuenta de "${account.name}" del servidor?\n\nYa no podrás iniciar sesión con ella desde ningún dispositivo. Se eliminarán también sus tareas, horas, rendimiento y pizarra de este navegador.`
         );
 
     if(!confirmed){
+        return;
+    }
+
+    try{
+        await authRequest("me", "DELETE");
+        verifiedAccountId = null;
+    }catch(error){
+        toast(error.message);
         return;
     }
 
@@ -3049,7 +2972,7 @@ function renderAccounts(){
 }
 
 
-function selectAccount(id){
+async function selectAccount(id){
 
     const account =
         accounts.find(
@@ -3061,6 +2984,13 @@ function selectAccount(id){
         return;
     }
 
+    try{
+        await authRequest("logout", "POST");
+    }catch(error){
+        toast(error.message);
+        return;
+    }
+    verifiedAccountId = null;
     currentAccount = null;
     localStorage.removeItem("studyCurrentAccount");
     document.getElementById("loginEmail").value = account.email;
@@ -3069,7 +2999,15 @@ function selectAccount(id){
 }
 
 
-function logout(){
+async function logout(){
+
+    try{
+        await authRequest("logout", "POST");
+    }catch(error){
+        toast(error.message);
+        return;
+    }
+    verifiedAccountId = null;
 
     currentAccount = null;
 

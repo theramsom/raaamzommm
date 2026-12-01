@@ -1,4 +1,7 @@
 backend/.env
 backend/data/classes.json
 backend/node_modules/
+.venv/
+__pycache__/
+backend/data/*.sqlite3*
 /study hub/

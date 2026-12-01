@@ -15,42 +15,34 @@
      PORTADA
 ========================= -->
 
-<section id="landing">
-
-    <div class="browser">
-        <button onclick="location.reload()" title="Reiniciar">
-            ↻
-        </button>
+<section id="landing" aria-label="Bienvenido a Study Hub">
+    <div class="landing-depth" aria-hidden="true">
+        <span class="depth-orb orb-near-left"></span>
+        <span class="depth-orb orb-near-right"></span>
+        <span class="depth-orb orb-mid-top"></span>
+        <span class="depth-orb orb-mid-bottom"></span>
+        <span class="depth-orb orb-far-left"></span>
+        <span class="depth-orb orb-far-right"></span>
+        <span class="depth-orb orb-distant-top"></span>
+        <span class="depth-orb orb-distant-bottom"></span>
     </div>
-
     <nav class="landing-actions" aria-label="Acceso a cuentas">
-        <button
-            class="landing-action landing-action-secondary"
-            onclick="openAccountPage('register')">
-            Registrarse
-        </button>
-        <button
-            class="landing-action landing-action-primary"
-            onclick="openAccountPage('login')">
-            Iniciar sesión
-        </button>
+        <button class="landing-action landing-action-secondary" onclick="openAccountPage('register')">Registrarse</button>
+        <button class="landing-action landing-action-primary" onclick="openAccountPage('login')">Iniciar sesión</button>
     </nav>
 
-    <div class="cover">
-        <small>STUDY PLATFORM</small>
-
-        <h1>Study Hub</h1>
-
-        <p>
-            Organiza tus tareas. Aprende mejor. Avanza cada día.
-        </p>
-
-        <button class="enter" onclick="enterApp()" aria-label="Ingresar a Study Hub">
-            Ingresar →
-        </button>
-
+    <div class="landing-content">
+        <div class="cover">
+            <small>TU ESPACIO DE ESTUDIO</small>
+            <h1>Study Hub</h1>
+            <p class="landing-description">Tus tareas, tu estudio y tu progreso en un solo lugar.</p>
+            <button class="enter" onclick="enterApp()">Ingresar</button>
+        </div>
+        <aside class="vox-companion" aria-label="Un mensaje de Vox">
+            <p class="vox-message">Tú pon las ganas.<br>Vamos paso a paso.</p>
+            <img src="assets/vox-mascota-transparente.png" alt="Vox, la mascota de Study Hub, saludando" width="340" height="255">
+        </aside>
     </div>
-
 </section>
 
 <section id="access" class="access-screen" aria-label="Acceso a Study Hub" hidden>
@@ -64,6 +56,7 @@
         <p id="accessDescription" class="muted">
             Regístrate para empezar a usar Study Hub.
         </p>
+        <p class="access-storage-note">Tu cuenta queda guardada aunque cierres la app. Puedes iniciar sesión desde otro dispositivo que use este mismo servidor.</p>
 
         <div class="access-tabs" role="tablist" aria-label="Acceso">
             <button
