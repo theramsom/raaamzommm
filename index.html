@@ -27,6 +27,7 @@
         <span class="depth-orb orb-distant-bottom"></span>
     </div>
     <nav class="landing-actions" aria-label="Acceso a cuentas">
+        <button class="landing-action landing-action-secondary" id="teacherEntry" type="button" onclick="openTeacherAccess()" aria-label="Acceso temporal para profesores">Acceso temporal</button>
         <button class="landing-action landing-action-secondary" onclick="openAccountPage('register')">Registrarse</button>
         <button class="landing-action landing-action-primary" onclick="openAccountPage('login')">Iniciar sesión</button>
     </nav>
@@ -165,6 +166,121 @@
     </div>
 </section>
 
+<section id="teacherAccess" class="access-screen" aria-labelledby="teacherAccessTitle" hidden>
+    <div class="access-card">
+        <button class="access-back" type="button" onclick="showLanding()">← Volver a la portada</button>
+        <h1 id="teacherAccessTitle">Acceso temporal para profesores</h1>
+        <p class="access-storage-note">Elige tu materia para probar el panel como invitado, sin crear una cuenta.</p>
+        <form onsubmit="startTeacherPortal(event)">
+            <div class="form">
+                <label for="teacherAccessSubject">Materia que enseñas</label>
+                <input id="teacherAccessSubject" name="subject" placeholder="Ej. Matemática" maxlength="60" autocomplete="off" required>
+            </div>
+            <button class="primary access-submit" type="submit">Abrir panel del profesor</button>
+        </form>
+    </div>
+</section>
+
+<section id="teacherPortal" class="teacher-portal" aria-label="Panel del profesor" hidden>
+    <aside class="teacher-sidebar">
+        <div class="logo">
+            <h2>Study Hub</h2>
+            <span>PROFESOR</span>
+        </div>
+        <nav class="teacher-nav" aria-label="Menú del profesor">
+            <button type="button" data-teacher-page="home" onclick="showTeacherPage('home')"><span aria-hidden="true">⌂</span> Inicio</button>
+            <button type="button" data-teacher-page="classes" onclick="showTeacherPage('classes')"><span aria-hidden="true">▣</span> Clases</button>
+            <button type="button" data-teacher-page="sections" onclick="showTeacherPage('sections')"><span aria-hidden="true">⊞</span> Secciones</button>
+            <button type="button" data-teacher-page="students" onclick="showTeacherPage('students')"><span aria-hidden="true">♙</span> Estudiantes</button>
+            <button type="button" data-teacher-page="progress" onclick="showTeacherPage('progress')"><span aria-hidden="true">◔</span> Avance</button>
+            <button type="button" data-teacher-page="profile" onclick="showTeacherPage('profile')"><span aria-hidden="true">●</span> Perfil</button>
+        </nav>
+        <div class="teacher-sidebar-actions">
+            <button class="teacher-exit" type="button" data-teacher-guest onclick="showLanding()">← Volver a la portada</button>
+            <button class="teacher-exit" type="button" data-teacher-account onclick="logout()" hidden>← Cerrar sesión</button>
+        </div>
+    </aside>
+
+    <main class="teacher-main">
+        <header class="teacher-header">
+            <h1 id="teacherPageHeading" tabindex="-1">Inicio</h1>
+            <span id="teacherModeLabel">Acceso temporal · Modo invitado</span>
+        </header>
+
+        <section id="teacher-page-home" class="teacher-page" aria-label="Inicio">
+            <div class="card teacher-welcome">
+                <div>
+                    <small id="teacherWelcomeLabel">Tu materia</small>
+                    <h2 id="teacherWelcomeTitle"></h2>
+                    <p>Organiza tus clases y consulta la participación de tus estudiantes.</p>
+                    <button class="secondary" type="button" onclick="showTeacherPage('classes')">Ver mis clases <span aria-hidden="true">→</span></button>
+                </div>
+                <img src="assets/vox-mascota-transparente.png" alt="" width="340" height="255">
+            </div>
+            <section class="teacher-overview" data-teacher-account aria-labelledby="teacherOverviewHeading" hidden>
+                <h2 id="teacherOverviewHeading">Resumen de tus clases</h2>
+                <dl class="teacher-stats">
+                    <div class="card"><dt>Clases creadas</dt><dd id="teacherClassCount">—</dd></div>
+                    <div class="card"><dt>Inscripciones en total</dt><dd id="teacherEnrollmentCount">—</dd></div>
+                </dl>
+                <p id="teacherOverviewStatus" class="muted" role="status"></p>
+            </section>
+            <h2 class="teacher-shortcuts-heading">Accesos rápidos</h2>
+            <div class="teacher-shortcuts">
+                <button class="card" type="button" onclick="showTeacherPage('sections')"><span class="teacher-shortcut-icon" aria-hidden="true">⊞</span><strong>Secciones</strong><span>Consulta los grupos A, B, C y D.</span></button>
+                <button class="card" type="button" onclick="showTeacherPage('students')"><span class="teacher-shortcut-icon" aria-hidden="true">♙</span><strong>Estudiantes</strong><span>Consulta las inscripciones por clase.</span></button>
+                <button class="card" type="button" onclick="showTeacherPage('progress')"><span class="teacher-shortcut-icon" aria-hidden="true">◔</span><strong>Avance</strong><span>Consulta el estado del seguimiento académico.</span></button>
+            </div>
+        </section>
+
+        <section id="teacher-page-classes" class="teacher-page card" aria-label="Clases" hidden>
+            <h2>Mis clases</h2>
+            <div data-teacher-account hidden>
+                <p>Crea una clase y comparte su código con tus estudiantes.</p>
+                <button class="primary teacher-create-class" id="createClassButton" type="button" onclick="openClassModal()" disabled>+ Crear clase</button>
+                <div class="class-list" id="teacherClasses"></div>
+            </div>
+            <div class="empty" data-teacher-guest>Inicia sesión con una cuenta de profesor para crear clases.</div>
+        </section>
+
+        <section id="teacher-page-sections" class="teacher-page card" aria-label="Secciones" hidden>
+            <h2>Grupos de tu materia</h2>
+            <p>La asignación de clases a estos grupos está pendiente.</p>
+            <ul class="teacher-sections" aria-label="Secciones previstas">
+                <li>Sección A</li><li>Sección B</li><li>Sección C</li><li>Sección D</li>
+            </ul>
+        </section>
+
+        <section id="teacher-page-students" class="teacher-page card" aria-label="Estudiantes" hidden>
+            <h2>Inscripciones por clase</h2>
+            <div class="class-list" id="teacherEnrollments" data-teacher-account hidden></div>
+            <div class="empty" data-teacher-guest>Inicia sesión con una cuenta de profesor para ver las inscripciones de tus clases.</div>
+        </section>
+
+        <section id="teacher-page-progress" class="teacher-page card" aria-label="Avance" hidden>
+            <h2>Avance por estudiante</h2>
+            <div class="empty">El seguimiento de actividades por estudiante todavía no está disponible.</div>
+        </section>
+
+        <section id="teacher-page-profile" class="teacher-page" aria-label="Perfil" hidden>
+            <div id="teacherAccountProfile" data-teacher-account hidden></div>
+            <div class="card teacher-guest-profile" data-teacher-guest>
+                <h2>Materia que enseñas</h2>
+                <form onsubmit="updateTeacherSubject(event)">
+                    <div class="form">
+                        <label for="teacherProfileSubject">Materia de esta sesión</label>
+                        <input id="teacherProfileSubject" name="subject" maxlength="60" autocomplete="off" required>
+                    </div>
+                    <button class="primary" type="submit">Cambiar materia</button>
+                </form>
+                <div class="teacher-profile-actions">
+                    <button class="secondary" type="button" onclick="openTeacherAccess()">Empezar otra sesión</button>
+                </div>
+            </div>
+        </section>
+    </main>
+</section>
+
 <!-- =========================
      APLICACIÓN
 ========================= -->
@@ -175,7 +291,7 @@
 
         <div class="logo">
             <h2>Study Hub</h2>
-            <span>BETA PLATFORM</span>
+            <span id="workspaceRole">ESTUDIANTE</span>
         </div>
 
         <div class="nav-title">
@@ -210,7 +326,7 @@
             ✦ &nbsp; Asistente IA
         </button>
 
-        <button class="nav" data-page="classes">
+        <button class="nav" data-page="classes" id="studentClassesNav">
             ◎ &nbsp; Clases
         </button>
 
@@ -268,11 +384,11 @@
 
                 <small>BIENVENIDO</small>
 
-                <h2>
+                <h2 id="studyWelcomeTitle">
                     Organiza tus tareas y estudia de una forma más inteligente.
                 </h2>
 
-                <p>
+                <p id="studyWelcomeDescription">
                     Todo lo esencial de tu vida escolar en un solo lugar.
                 </p>
 
@@ -578,41 +694,6 @@
         ========================= -->
 
         <section class="page" id="page-classes">
-
-            <div
-                class="card"
-                id="teacherPanel"
-                style="display:none;margin-top:15px;">
-
-                <div class="section" style="margin-top:0">
-
-                    <div>
-                        <h3>Crear clase</h3>
-
-                        <p class="muted" id="teacherClassesDescription">
-                            Crea una clase y comparte el código para que tus estudiantes puedan encontrarla.
-                        </p>
-                    </div>
-
-                    <button
-                        class="primary"
-                        id="createClassButton"
-                        type="button"
-                        onclick="openClassModal()"
-                        disabled
-                        title="Crear clases está disponible para profesores">
-                        + Crear clase
-                    </button>
-
-                </div>
-
-                <div
-                    class="class-list"
-                    id="teacherClasses">
-                </div>
-
-            </div>
-
 
             <div
                 class="card"

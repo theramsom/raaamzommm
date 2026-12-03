@@ -20,6 +20,7 @@ const CLASS_API_URL =
         .querySelector('meta[name="study-hub-api"]')
         ?.content
         .replace(/\/+$/, "") || "";
+const LOCAL_ACCOUNT_URL = "http://localhost:5000/";
 
 
 /* =========================
@@ -36,11 +37,11 @@ let currentAccount =
 
 // La identidad activa siempre se confirma con el servidor, no con el caché local.
 let verifiedAccountId = null;
+let teacherGuestSubject = "";
+let accountsNeedLocalServer = location.protocol === "file:";
+let classesRenderVersion = 0;
 
 async function authRequest(endpoint, method = "GET", body){
-    if(location.protocol === "file:"){
-        throw new Error("Abre la app desde http://localhost:5000 con el servidor Python encendido.");
-    }
     let response;
     try{
         response = await fetch(`/api/auth/${endpoint}`, {
@@ -53,9 +54,14 @@ async function authRequest(endpoint, method = "GET", body){
     }catch(error){
         throw new Error("No se pudo conectar con el servidor de cuentas. Comprueba que esté encendido.");
     }
-    const data = await response.json().catch(() => ({}));
-    if(!response.ok){
-        const error = new Error(data.error || "No se pudo completar la solicitud. Abre la app desde el servidor Python.");
+    const data = await response.json().catch(() => null);
+    if(data === null && endpoint === "me" && method === "GET" &&
+        location.port !== "5000" && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) &&
+        (response.ok || response.status === 404)){
+        accountsNeedLocalServer = true;
+    }
+    if(!response.ok || data === null){
+        const error = new Error(data?.error || "El servidor de cuentas no está disponible en esta dirección.");
         error.status = response.status;
         throw error;
     }
@@ -66,7 +72,7 @@ function rememberServerAccount(account){
     // El navegador conserva solamente datos públicos del perfil.
     const index = accounts.findIndex(item => String(item.id) === String(account.id));
     if(index < 0) accounts.push(account);
-    else accounts[index] = account;
+    else Object.assign(accounts[index], account);
     writeJSON("studyAccounts", accounts);
     return account;
 }
@@ -74,6 +80,7 @@ function rememberServerAccount(account){
 async function restoreServerSession(){
     currentAccount = null;
     localStorage.removeItem("studyCurrentAccount");
+    if(accountsNeedLocalServer) return;
     try{
         const {account} = await authRequest("me");
         rememberServerAccount(account);
@@ -81,7 +88,7 @@ async function restoreServerSession(){
         verifiedAccountId = currentAccount;
         localStorage.setItem("studyCurrentAccount", currentAccount);
     }catch(error){
-        if(error.status !== 401 && location.protocol !== "file:") toast(error.message);
+        if(error.status !== 401 && !accountsNeedLocalServer) toast(error.message);
     }
 }
 
@@ -606,8 +613,13 @@ document.addEventListener(
                 }
             );
 
-        if(currentAccount){
-            enterApp();
+        if(document.getElementById("landing").style.display !== "none"){
+            const accessMode = new URLSearchParams(location.search).get("acceso");
+            if(currentAccount){
+                enterApp();
+            }else if(accessMode === "register" || accessMode === "login"){
+                openAccountPage(accessMode);
+            }
         }
 
     }
@@ -632,36 +644,154 @@ function enterApp(){
         return;
     }
 
+    const url = new URL(location.href);
+    if(url.searchParams.has("acceso")){
+        url.searchParams.delete("acceso");
+        history.replaceState(history.state, "", url);
+    }
+
     document.getElementById(
         "landing"
     ).style.display = "none";
 
     document.getElementById("access").hidden = true;
-    document.getElementById(
-        "app"
-    ).classList.add("active");
+    document.getElementById("teacherAccess").hidden = true;
+    teacherGuestSubject = "";
+    const app = document.getElementById("app");
+    const profile = document.getElementById("page-profile");
+    if(account.accountType === "teacher"){
+        app.classList.remove("active");
+        profile.classList.remove("page", "active");
+        document.getElementById("teacherAccountProfile").append(profile);
+        openTeacherPortal(account);
+        return;
+    }
 
-    showPage(
-        account.accountType === "teacher"
-            ? "classes"
-            : "home",
-        true
-    );
-
+    const isStudent = account.accountType === "student";
+    document.getElementById("teacherPortal").hidden = true;
+    profile.classList.add("page");
+    app.querySelector(".main").append(profile);
+    document.getElementById("workspaceRole").textContent = accountTypeName(account.accountType);
+    document.getElementById("studentClassesNav").hidden = !isStudent;
+    document.getElementById("studyWelcomeTitle").textContent = isStudent
+        ? "Organiza tus tareas y estudia de una forma más inteligente."
+        : "Organiza tus metas y aprende a tu ritmo.";
+    document.getElementById("studyWelcomeDescription").textContent = isStudent
+        ? "Todo lo esencial de tu vida escolar en un solo lugar."
+        : "Planifica tus pendientes y lleva un registro de tus sesiones de estudio.";
+    app.classList.add("active");
+    showPage("home", true);
 }
 
 function openAccountPage(mode){
-
+    if(accountsNeedLocalServer){
+        const url = new URL(LOCAL_ACCOUNT_URL);
+        url.searchParams.set("acceso", mode);
+        if(location.href !== url.href) location.assign(url);
+        return;
+    }
     showAccessMode(mode);
-
 }
 
 function showLanding(){
 
+    teacherGuestSubject = "";
     document.getElementById("app").classList.remove("active");
     document.getElementById("access").hidden = true;
+    document.getElementById("teacherAccess").hidden = true;
+    document.getElementById("teacherPortal").hidden = true;
     document.getElementById("landing").style.display = "";
 
+}
+
+function openTeacherAccess(){
+    teacherGuestSubject = "";
+    document.getElementById("landing").style.display = "none";
+    document.getElementById("access").hidden = true;
+    document.getElementById("app").classList.remove("active");
+    document.getElementById("teacherPortal").hidden = true;
+    document.getElementById("teacherAccess").hidden = false;
+
+    const input = document.getElementById("teacherAccessSubject");
+    input.value = "";
+    input.focus();
+}
+
+function startTeacherPortal(event){
+    event.preventDefault();
+    const input = event.currentTarget.elements.subject;
+    const subject = input.value.trim();
+    if(!subject){
+        input.value = "";
+        input.reportValidity();
+        return;
+    }
+
+    teacherGuestSubject = subject;
+    document.getElementById("teacherAccess").hidden = true;
+    openTeacherPortal();
+}
+
+function openTeacherPortal(account){
+    const portal = document.getElementById("teacherPortal");
+    portal.dataset.mode = account ? "account" : "guest";
+    portal.querySelectorAll("[data-teacher-account]").forEach(element => {
+        element.hidden = !account;
+    });
+    portal.querySelectorAll("[data-teacher-guest]").forEach(element => {
+        element.hidden = Boolean(account);
+    });
+    document.getElementById("teacherModeLabel").textContent = account
+        ? "Espacio docente"
+        : "Acceso temporal · Modo invitado";
+    document.getElementById("teacherWelcomeLabel").textContent = account
+        ? "Tu panel docente"
+        : "Tu materia";
+    document.getElementById("teacherWelcomeTitle").textContent = account
+        ? `Hola, ${account.name}`
+        : teacherGuestSubject;
+    portal.hidden = false;
+    showTeacherPage("home");
+}
+
+function showTeacherPage(page){
+    const portal = document.getElementById("teacherPortal");
+    const selectedButton = portal.querySelector(`[data-teacher-page="${page}"]`);
+    portal.querySelectorAll(".teacher-page").forEach(section => {
+        section.hidden = section.id !== `teacher-page-${page}`;
+    });
+    portal.querySelectorAll("[data-teacher-page]").forEach(button => {
+        if(button === selectedButton){
+            button.setAttribute("aria-current", "page");
+        }else{
+            button.removeAttribute("aria-current");
+        }
+    });
+
+    if(page === "profile" && portal.dataset.mode === "guest"){
+        document.getElementById("teacherProfileSubject").value = teacherGuestSubject;
+    }
+    const heading = document.getElementById("teacherPageHeading");
+    heading.textContent = selectedButton.lastChild.textContent.trim();
+    heading.focus();
+    window.scrollTo(0, 0);
+}
+
+function updateTeacherSubject(event){
+    event.preventDefault();
+    if(document.getElementById("teacherPortal").dataset.mode !== "guest") return;
+    const input = event.currentTarget.elements.subject;
+    const subject = input.value.trim();
+    if(!subject){
+        input.value = "";
+        input.reportValidity();
+        return;
+    }
+
+    teacherGuestSubject = subject;
+    input.value = subject;
+    document.getElementById("teacherWelcomeTitle").textContent = subject;
+    toast("Materia actualizada.");
 }
 
 function showAccessMode(mode){
@@ -684,6 +814,8 @@ function showAccessMode(mode){
 
     document.getElementById("landing").style.display = "none";
     document.getElementById("app").classList.remove("active");
+    document.getElementById("teacherAccess").hidden = true;
+    document.getElementById("teacherPortal").hidden = true;
     document.getElementById("access").hidden = false;
 
     const registering =
@@ -751,6 +883,10 @@ function togglePasswordVisibility(inputId, button){
 
 async function registerAccount(event){
     event.preventDefault();
+    if(accountsNeedLocalServer){
+        openAccountPage("register");
+        return;
+    }
     const form = event.currentTarget;
     const button = form.querySelector('[type="submit"]');
     if(button.disabled) return;
@@ -783,6 +919,10 @@ async function registerAccount(event){
 
 async function loginAccount(event){
     event.preventDefault();
+    if(accountsNeedLocalServer){
+        openAccountPage("login");
+        return;
+    }
     const form = event.currentTarget;
     const button = form.querySelector('[type="submit"]');
     if(button.disabled) return;
@@ -927,7 +1067,7 @@ function showPage(
 
         classes:[
             "Clases",
-            "Crea una clase o revisa el estado de la opción para unirte."
+            "Consulta las clases a las que estás inscrito."
         ],
 
         performance:[
@@ -2866,6 +3006,10 @@ function loadProfile(){
     ).textContent =
         account.name;
 
+    if(account.accountType === "teacher" && document.getElementById("teacherPortal").dataset.mode === "account"){
+        document.getElementById("teacherWelcomeTitle").textContent = `Hola, ${account.name}`;
+    }
+
     document.getElementById(
         "profileInfo"
     ).textContent =
@@ -3055,16 +3199,8 @@ function renderStudyUser(){
     document.getElementById("createClassButton").disabled =
         !canCreateClass;
 
-    document.getElementById("teacherPanel").style.display =
-        user ? "block" : "none";
-
     document.getElementById("studentPanel").style.display =
-        user ? "block" : "none";
-
-    document.getElementById("teacherClassesDescription").textContent =
-        canCreateClass
-            ? "Crea una clase y comparte el código para que tus estudiantes puedan encontrarla."
-            : "La creación de clases está disponible solo para profesores.";
+        user && !canCreateClass ? "block" : "none";
 
 }
 
@@ -3078,7 +3214,7 @@ function getCurrentStudyUser(){
                 String(currentAccount)
         );
 
-    if(!activeAccount){
+    if(!activeAccount || verifiedAccountId !== String(activeAccount.id)){
         return null;
     }
 
@@ -3369,6 +3505,23 @@ async function createClass(){
 }
 
 
+function renderTeacherOverview(classes, message = ""){
+    document.getElementById("teacherClassCount").textContent = classes?.length ?? "—";
+    document.getElementById("teacherEnrollmentCount").textContent =
+        classes?.reduce((total, item) => total + item.studentCount, 0) ?? "—";
+    document.getElementById("teacherOverviewStatus").textContent = message;
+    document.getElementById("teacherEnrollments").innerHTML = classes?.length
+        ? classes.map(item => `
+            <div class="class-item">
+                <div>
+                    <strong>${escapeHTML(item.name)}</strong>
+                    <span>${item.studentCount} ${item.studentCount === 1 ? "inscripción" : "inscripciones"}</span>
+                </div>
+            </div>
+        `).join("")
+        : `<div class="empty">${escapeHTML(message || "Crea una clase para consultar sus inscripciones aquí.")}</div>`;
+}
+
 async function renderClasses(){
 
     const teacherBox =
@@ -3385,6 +3538,7 @@ async function renderClasses(){
         return;
     }
 
+    const renderVersion = ++classesRenderVersion;
     const user =
         getCurrentStudyUser();
 
@@ -3397,7 +3551,8 @@ async function renderClasses(){
 
     }
 
-    const currentEmail = user.email;
+    const stillCurrent = () =>
+        renderVersion === classesRenderVersion && currentAccount === String(user.id);
 
     teacherBox.innerHTML = "";
     studentBox.innerHTML = "";
@@ -3405,9 +3560,14 @@ async function renderClasses(){
     try{
 
         if(user.role === "teacher"){
+            const loading = "Cargando tus clases…";
+            teacherBox.innerHTML = `<div class="empty">${loading}</div>`;
+            renderTeacherOverview(null, loading);
 
             const migrationErrors =
                 await publishLegacyTeacherClasses(user);
+
+            if(!stillCurrent()) return;
 
             const result =
                 user.classOwnerToken
@@ -3416,7 +3576,7 @@ async function renderClasses(){
                     )
                     : {classes:[]};
 
-            if(getCurrentStudyUser()?.email !== currentEmail){
+            if(!stillCurrent()){
                 return;
             }
 
@@ -3450,6 +3610,7 @@ async function renderClasses(){
 
             teacherBox.innerHTML =
                 migrationMessage + classList;
+            renderTeacherOverview(result.classes);
 
         }
 
@@ -3462,7 +3623,7 @@ async function renderClasses(){
                     )
                     : {classes:[]};
 
-            if(getCurrentStudyUser()?.email !== currentEmail){
+            if(!stillCurrent()){
                 return;
             }
 
@@ -3494,6 +3655,7 @@ async function renderClasses(){
 
     }catch(error){
 
+        if(!stillCurrent()) return;
         console.error("No se pudieron cargar las clases:", error);
 
         const message =
@@ -3501,6 +3663,7 @@ async function renderClasses(){
 
         if(user.role === "teacher"){
             teacherBox.innerHTML = message;
+            renderTeacherOverview(null, "No se pudieron cargar tus clases.");
         }
 
         if(user.role === "student"){
