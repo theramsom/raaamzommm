@@ -1,11 +1,15 @@
+from io import BytesIO
 import sqlite3
 import tempfile
 import time
 import unittest
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 
 from accounts_server import COOKIE, create_app
+from study_hub import create_local_app
+from werkzeug.test import Client
 
 
 class AccountsTest(unittest.TestCase):
@@ -95,7 +99,67 @@ class AccountsTest(unittest.TestCase):
             self.assertEqual(self.client.get(url).status_code, 404)
         for url in ("/", "/app.js", "/css.css", "/assets/vox-mascota-transparente.png"):
             with self.client.get(url) as response:
+                self.assertEqual(response.status_code, 404)
+        interface = Client(create_local_app(self.path))
+        for url in ("/", "/app.js", "/css.css", "/practice.js", "/assets/vox-mascota-transparente.png"):
+            with interface.get(url) as response:
                 self.assertEqual(response.status_code, 200)
+        self.assertEqual(interface.get("/backend/data/accounts.sqlite3").status_code, 404)
+
+    def test_activity_counts_once_and_splits_at_local_midnight(self):
+        self.register()
+        self.login()
+        # La medianoche local llega a las 05:00 UTC en Lima.
+        midnight = 1_765_602_000_000
+        offset = -300
+        with patch("study_data.time.time", return_value=(midnight + 30_000) / 1000):
+            intervals = [(midnight - 12_000, midnight + 8_000),
+                         (midnight - 6_000, midnight + 16_000),
+                         (midnight - 12_000, midnight + 8_000)]
+            for start, end in intervals:
+                response = self.client.post("/api/auth/activity", json=dict(start=start, end=end, offset=offset))
+                self.assertEqual(response.status_code, 200)
+        summary = self.client.get("/api/auth/activity").json
+        self.assertEqual(summary["totalMs"], 28_000)
+        self.assertEqual(sorted(summary["byDay"].values()), [12_000, 16_000])
+        self.assertEqual(self.app.test_client().get("/api/auth/activity").status_code, 401)
+
+    def test_practice_files_questions_and_correction_persist(self):
+        self.register()
+        self.login()
+        base = "/api/auth/practice"
+        upload = self.client.post(f"{base}/files", data=dict(
+            subject="matematica", file=(BytesIO(b"Material de prueba"), "apuntes.txt")))
+        self.assertEqual(upload.status_code, 201)
+        attachment = f"{base}/files/{upload.json['id']}"
+        with self.client.get(attachment) as download:
+            self.assertEqual(download.data, b"Material de prueba")
+            self.assertTrue(download.headers["Content-Disposition"].startswith("attachment;"))
+        question = self.client.post(f"{base}/questions", json=dict(
+            subject="matematica", prompt="Divide 3 entre 2.", answer="1,5", explanation="Uno y medio."))
+        self.assertEqual(question.status_code, 201)
+        result = self.client.post(f"{base}/review", json=dict(
+            subject="matematica", answers={question.json["id"]: "1.50"}))
+        self.assertEqual(result.json["correct"], 1)
+        restarted = create_app(self.path).test_client()
+        self.login(restarted)
+        practice = restarted.get(f"{base}/matematica").json
+        self.assertEqual(practice["files"][0]["name"], "apuntes.txt")
+        self.assertEqual(practice["lastResult"], result.json)
+        self.assertNotIn("answer", practice["questions"][0])
+        stranger = self.app.test_client()
+        stranger_payload = {**self.payload, "email":"otra@example.test", "accountType":"personal"}
+        self.assertEqual(stranger.post("/api/auth/register", json=stranger_payload).status_code, 201)
+        self.assertEqual(stranger.post("/api/auth/login", json=stranger_payload).status_code, 200)
+        self.assertEqual(stranger.get(attachment).status_code, 404)
+        self.assertEqual(stranger.get(f"{base}/matematica").json["files"], [])
+
+    def test_teacher_cannot_access_student_activity_or_practice(self):
+        self.payload["accountType"] = "teacher"
+        self.register()
+        self.login()
+        self.assertEqual(self.client.get("/api/auth/activity").status_code, 403)
+        self.assertEqual(self.client.get("/api/auth/practice/matematica").status_code, 403)
 
     def test_login_rate_limit(self):
         for _ in range(20):

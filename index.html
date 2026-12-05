@@ -27,9 +27,8 @@
         <span class="depth-orb orb-distant-bottom"></span>
     </div>
     <nav class="landing-actions" aria-label="Acceso a cuentas">
-        <button class="landing-action landing-action-secondary" id="teacherEntry" type="button" onclick="openTeacherAccess()" aria-label="Acceso temporal para profesores">Acceso temporal</button>
-        <button class="landing-action landing-action-secondary" onclick="openAccountPage('register')">Registrarse</button>
-        <button class="landing-action landing-action-primary" onclick="openAccountPage('login')">Iniciar sesión</button>
+        <button class="landing-action landing-action-secondary" type="button" onclick="showAccessMode('register')">Registrarse</button>
+        <button class="landing-action landing-action-primary" type="button" onclick="showAccessMode('login')">Iniciar sesión</button>
     </nav>
 
     <div class="landing-content">
@@ -57,7 +56,8 @@
         <p id="accessDescription" class="muted">
             Regístrate para empezar a usar Study Hub.
         </p>
-        <p class="access-storage-note">Tu cuenta queda guardada aunque cierres la app. Puedes iniciar sesión desde otro dispositivo que use este mismo servidor.</p>
+        <p class="access-storage-note">Tu cuenta queda guardada en este equipo aunque cierres Study Hub.</p>
+        <p class="access-storage-note" id="accountServiceStatus" role="status" hidden></p>
 
         <div class="access-tabs" role="tablist" aria-label="Acceso">
             <button
@@ -123,7 +123,7 @@
                 <legend>Tipo de cuenta</legend>
                 <label class="account-type-option">
                     <input type="radio" name="accountType" value="teacher" required>
-                    <span><strong>Profesor</strong><small>Acceso al espacio reservado para profesores.</small></span>
+                    <span><strong>Profesor</strong><small>Crea clases y consulta sus inscripciones.</small></span>
                 </label>
                 <label class="account-type-option">
                     <input type="radio" name="accountType" value="student">
@@ -166,21 +166,6 @@
     </div>
 </section>
 
-<section id="teacherAccess" class="access-screen" aria-labelledby="teacherAccessTitle" hidden>
-    <div class="access-card">
-        <button class="access-back" type="button" onclick="showLanding()">← Volver a la portada</button>
-        <h1 id="teacherAccessTitle">Acceso temporal para profesores</h1>
-        <p class="access-storage-note">Elige tu materia para probar el panel como invitado, sin crear una cuenta.</p>
-        <form onsubmit="startTeacherPortal(event)">
-            <div class="form">
-                <label for="teacherAccessSubject">Materia que enseñas</label>
-                <input id="teacherAccessSubject" name="subject" placeholder="Ej. Matemática" maxlength="60" autocomplete="off" required>
-            </div>
-            <button class="primary access-submit" type="submit">Abrir panel del profesor</button>
-        </form>
-    </div>
-</section>
-
 <section id="teacherPortal" class="teacher-portal" aria-label="Panel del profesor" hidden>
     <aside class="teacher-sidebar">
         <div class="logo">
@@ -196,28 +181,25 @@
             <button type="button" data-teacher-page="profile" onclick="showTeacherPage('profile')"><span aria-hidden="true">●</span> Perfil</button>
         </nav>
         <div class="teacher-sidebar-actions">
-            <button class="teacher-exit" type="button" data-teacher-guest onclick="showLanding()">← Volver a la portada</button>
-            <button class="teacher-exit" type="button" data-teacher-account onclick="logout()" hidden>← Cerrar sesión</button>
+            <button class="teacher-exit" type="button" onclick="logout()">← Cerrar sesión</button>
         </div>
     </aside>
 
     <main class="teacher-main">
         <header class="teacher-header">
             <h1 id="teacherPageHeading" tabindex="-1">Inicio</h1>
-            <span id="teacherModeLabel">Acceso temporal · Modo invitado</span>
         </header>
 
         <section id="teacher-page-home" class="teacher-page" aria-label="Inicio">
             <div class="card teacher-welcome">
                 <div>
-                    <small id="teacherWelcomeLabel">Tu materia</small>
                     <h2 id="teacherWelcomeTitle"></h2>
                     <p>Organiza tus clases y consulta la participación de tus estudiantes.</p>
-                    <button class="secondary" type="button" onclick="showTeacherPage('classes')">Ver mis clases <span aria-hidden="true">→</span></button>
+                    <button class="primary" type="button" onclick="openClassModal()">Crear una clase</button>
                 </div>
                 <img src="assets/vox-mascota-transparente.png" alt="" width="340" height="255">
             </div>
-            <section class="teacher-overview" data-teacher-account aria-labelledby="teacherOverviewHeading" hidden>
+            <section class="teacher-overview" aria-labelledby="teacherOverviewHeading">
                 <h2 id="teacherOverviewHeading">Resumen de tus clases</h2>
                 <dl class="teacher-stats">
                     <div class="card"><dt>Clases creadas</dt><dd id="teacherClassCount">—</dd></div>
@@ -227,20 +209,17 @@
             </section>
             <h2 class="teacher-shortcuts-heading">Accesos rápidos</h2>
             <div class="teacher-shortcuts">
-                <button class="card" type="button" onclick="showTeacherPage('sections')"><span class="teacher-shortcut-icon" aria-hidden="true">⊞</span><strong>Secciones</strong><span>Consulta los grupos A, B, C y D.</span></button>
+                <button class="card" type="button" onclick="showTeacherPage('classes')"><span class="teacher-shortcut-icon" aria-hidden="true">▣</span><strong>Mis clases</strong><span>Consulta tus clases y sus códigos.</span></button>
                 <button class="card" type="button" onclick="showTeacherPage('students')"><span class="teacher-shortcut-icon" aria-hidden="true">♙</span><strong>Estudiantes</strong><span>Consulta las inscripciones por clase.</span></button>
-                <button class="card" type="button" onclick="showTeacherPage('progress')"><span class="teacher-shortcut-icon" aria-hidden="true">◔</span><strong>Avance</strong><span>Consulta el estado del seguimiento académico.</span></button>
+                <button class="card" type="button" onclick="showTeacherPage('profile')"><span class="teacher-shortcut-icon" aria-hidden="true">●</span><strong>Mi perfil</strong><span>Edita tu nombre, correo y grado.</span></button>
             </div>
         </section>
 
         <section id="teacher-page-classes" class="teacher-page card" aria-label="Clases" hidden>
             <h2>Mis clases</h2>
-            <div data-teacher-account hidden>
-                <p>Crea una clase y comparte su código con tus estudiantes.</p>
-                <button class="primary teacher-create-class" id="createClassButton" type="button" onclick="openClassModal()" disabled>+ Crear clase</button>
-                <div class="class-list" id="teacherClasses"></div>
-            </div>
-            <div class="empty" data-teacher-guest>Inicia sesión con una cuenta de profesor para crear clases.</div>
+            <p>Crea una clase y comparte su código con tus estudiantes.</p>
+            <button class="primary teacher-create-class" id="createClassButton" type="button" onclick="openClassModal()" disabled>+ Crear clase</button>
+            <div class="class-list" id="teacherClasses" aria-live="polite"></div>
         </section>
 
         <section id="teacher-page-sections" class="teacher-page card" aria-label="Secciones" hidden>
@@ -253,8 +232,7 @@
 
         <section id="teacher-page-students" class="teacher-page card" aria-label="Estudiantes" hidden>
             <h2>Inscripciones por clase</h2>
-            <div class="class-list" id="teacherEnrollments" data-teacher-account hidden></div>
-            <div class="empty" data-teacher-guest>Inicia sesión con una cuenta de profesor para ver las inscripciones de tus clases.</div>
+            <div class="class-list" id="teacherEnrollments" aria-live="polite"></div>
         </section>
 
         <section id="teacher-page-progress" class="teacher-page card" aria-label="Avance" hidden>
@@ -263,20 +241,7 @@
         </section>
 
         <section id="teacher-page-profile" class="teacher-page" aria-label="Perfil" hidden>
-            <div id="teacherAccountProfile" data-teacher-account hidden></div>
-            <div class="card teacher-guest-profile" data-teacher-guest>
-                <h2>Materia que enseñas</h2>
-                <form onsubmit="updateTeacherSubject(event)">
-                    <div class="form">
-                        <label for="teacherProfileSubject">Materia de esta sesión</label>
-                        <input id="teacherProfileSubject" name="subject" maxlength="60" autocomplete="off" required>
-                    </div>
-                    <button class="primary" type="submit">Cambiar materia</button>
-                </form>
-                <div class="teacher-profile-actions">
-                    <button class="secondary" type="button" onclick="openTeacherAccess()">Empezar otra sesión</button>
-                </div>
-            </div>
+            <div id="teacherAccountProfile"></div>
         </section>
     </main>
 </section>
@@ -312,6 +277,10 @@
 
         <button class="nav" data-page="learning">
             ✦ &nbsp; Aprendizaje
+        </button>
+
+        <button class="nav" data-page="practice">
+            ✓ &nbsp; Práctica
         </button>
 
         <div class="nav-title">
@@ -419,11 +388,10 @@
                 </div>
 
                 <div class="card stat">
-                    <label>Horas</label>
+                    <label>Tiempo activo hoy</label>
                     <div class="number">
-                        <span id="hoursHome">0</span> h
+                        <span id="hoursHome">0 min</span>
                     </div>
-                    <span class="muted">registradas</span>
                 </div>
 
             </div>
@@ -631,14 +599,13 @@
                         max="30"
                         value="4">
 
-                    <label style="font-size:10px">
-                        Color
-                    </label>
-
-                    <input
-                        type="color"
-                        id="color"
-                        value="#000000">
+                    <label for="color">Tono</label>
+                    <select id="color">
+                        <option value="#000000">Negro</option>
+                        <option value="#666666">Gris oscuro</option>
+                        <option value="#aaaaaa">Gris claro</option>
+                        <option value="#ffffff">Blanco</option>
+                    </select>
 
                     <button
                         class="tool"
@@ -681,7 +648,7 @@
                     padding:20px;
                     background:#f2f2f2;
                     border-radius:12px;">
-                    🤖 Esta función se habilitará al conectar un servicio mediante un servidor seguro.
+                    Esta función se habilitará al conectar un servicio mediante un servidor seguro.
                 </div>
 
             </div>
@@ -791,7 +758,7 @@
 
 
             <div class="section">
-                <h3>Horas de estudio</h3>
+                <h3>Tiempo de uso activo</h3>
             </div>
 
 
@@ -800,66 +767,15 @@
                 <div class="card">
 
                     <span class="muted">
-                        Total de horas
+                        Tiempo total registrado
                     </span>
 
                     <div class="big">
-                        <span id="totalHours">0</span> h
+                        <span id="totalHours">0 min</span>
                     </div>
-
-                    <div
-                        style="
-                        display:flex;
-                        gap:7px;
-                        margin-top:15px;">
-
-                        <input
-                            id="hourInput"
-                            type="number"
-                            min="0"
-                            step="0.5"
-                            placeholder="Cantidad"
-                            style="
-                            flex:1;
-                            padding:10px;
-                            border:1px solid #ddd;
-                            border-radius:9px;">
-
-                        <button
-                            class="primary"
-                            onclick="addHours()">
-                            + Añadir
-                        </button>
-
-                    </div>
-
-
-                    <div
-                        style="
-                        display:flex;
-                        gap:7px;
-                        margin-top:8px;
-                        flex-wrap:wrap;">
-
-                        <button
-                            class="secondary"
-                            onclick="subtractHours()">
-                            − Restar
-                        </button>
-
-                        <button
-                            class="secondary"
-                            onclick="editHours()">
-                            Editar total
-                        </button>
-
-                        <button
-                            class="secondary"
-                            onclick="resetHours()">
-                            Reiniciar
-                        </button>
-
-                    </div>
+                    <p class="muted study-time-note">Hoy llevas <strong id="todayStudyTime">0 min</strong>.</p>
+                    <p class="muted study-time-note">El contador se pausa al salir de la ventana o tras un minuto sin actividad.</p>
+                    <p id="studyTrackingStatus" class="muted" role="status"></p>
 
                 </div>
 
@@ -868,7 +784,7 @@
 
                     <div class="chart-heading">
                         <span class="muted">
-                            Horas por día
+                            Tiempo activo por día
                         </span>
 
                         <div class="chart-nav">
@@ -897,16 +813,10 @@
                         </div>
                     </div>
 
-                    <p
-                        style="
-                        font-size:10px;
-                        color:#888;
-                        margin:7px 0 15px;">
-                        Añade horas desde aquí o selecciona un día para corregirlas.
-                    </p>
-
                     <div
                         class="chart"
+                        role="list"
+                        aria-label="Tiempo activo por día"
                         id="chart">
                     </div>
 
@@ -914,6 +824,83 @@
 
             </div>
 
+        </section>
+
+        <section class="page practice-page" id="page-practice" aria-label="Práctica">
+            <div class="card practice-subject">
+                <div>
+                    <h2>Elige una materia</h2>
+                    <p class="muted">Guarda materiales y practica con preguntas y ejercicios.</p>
+                </div>
+                <div class="form">
+                    <label for="practiceSubject">Materia</label>
+                    <select id="practiceSubject">
+                        <option value="matematica">Matemática</option>
+                        <option value="comunicacion">Comunicación</option>
+                        <option value="ciencias">Ciencias</option>
+                        <option value="historia">Historia</option>
+                        <option value="ingles">Inglés</option>
+                    </select>
+                </div>
+            </div>
+            <p id="practiceStatus" class="muted practice-status" role="status"></p>
+
+            <div class="grid practice-grid">
+                <section class="card practice-card" aria-labelledby="practiceFilesTitle">
+                    <h2 id="practiceFilesTitle">Materiales</h2>
+                    <p class="muted">Adjunta apuntes, ejercicios o exámenes de hasta 8 MB.</p>
+                    <form id="practiceFileForm">
+                        <div class="form">
+                            <label for="practiceFile">Archivo</label>
+                            <input id="practiceFile" name="file" type="file" required>
+                        </div>
+                        <button class="secondary" type="submit">Adjuntar archivo</button>
+                    </form>
+                    <div id="practiceFiles" class="practice-list"></div>
+                </section>
+
+                <section class="card practice-card" aria-labelledby="practiceExamTitle">
+                    <h2 id="practiceExamTitle">Mini examen</h2>
+                    <p class="muted">Responde hasta cinco preguntas o corrige un ejercicio desde la lista.</p>
+                    <button id="practiceStart" class="primary" type="button" disabled>Empezar mini examen</button>
+                    <div id="practiceQuestions" class="practice-list"></div>
+                    <details class="practice-editor">
+                        <summary>Añadir pregunta o problema</summary>
+                        <form id="practiceQuestionForm">
+                            <div class="form">
+                                <label for="practicePrompt">Enunciado</label>
+                                <textarea id="practicePrompt" name="prompt" maxlength="400" rows="3" required></textarea>
+                            </div>
+                            <div class="form">
+                                <label for="practiceAnswer">Respuesta esperada</label>
+                                <input id="practiceAnswer" name="answer" maxlength="200" required>
+                            </div>
+                            <div class="form">
+                                <label for="practiceExplanation">Explicación (opcional)</label>
+                                <textarea id="practiceExplanation" name="explanation" maxlength="600" rows="2"></textarea>
+                            </div>
+                            <button class="secondary" type="submit">Guardar pregunta</button>
+                        </form>
+                    </details>
+                </section>
+            </div>
+
+            <section id="practiceAttempt" class="card practice-card" aria-labelledby="practiceAttemptTitle" hidden>
+                <h2 id="practiceAttemptTitle" tabindex="-1">Responde las preguntas</h2>
+                <form id="practiceAttemptForm">
+                    <div id="practiceAttemptFields"></div>
+                    <div class="practice-actions">
+                        <button class="primary" type="submit">Revisar respuestas</button>
+                        <button class="secondary" id="practiceCancel" type="button">Cancelar</button>
+                    </div>
+                </form>
+            </section>
+
+            <section id="practiceResults" class="card practice-card" aria-labelledby="practiceResultsTitle" hidden>
+                <h2 id="practiceResultsTitle" tabindex="-1">Última corrección</h2>
+                <p id="practiceScore" role="status"></p>
+                <ol id="practiceCorrections" class="practice-list"></ol>
+            </section>
         </section>
 
 
@@ -1095,7 +1082,7 @@
                 <button
                     class="danger"
                     onclick="deleteCurrentAccount()">
-                    🗑 Eliminar cuenta actual
+                    Eliminar cuenta actual
                 </button>
 
             </div>
@@ -1224,16 +1211,18 @@
 
 <div class="modal-bg" id="classModal">
 
-    <div class="modal">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="classModalTitle">
 
         <div class="modal-head">
 
-            <h2>
+            <h2 id="classModalTitle">
                 Crear clase
             </h2>
 
             <button
                 class="close"
+                type="button"
+                aria-label="Cerrar"
                 onclick="closeClassModal()">
                 ×
             </button>
@@ -1243,7 +1232,7 @@
 
         <div class="form">
 
-            <label>
+            <label for="className">
                 Nombre de la clase
             </label>
 
@@ -1256,7 +1245,7 @@
 
         <div class="form">
 
-            <label>
+            <label for="classCode">
                 Código de clase
             </label>
 
@@ -1282,6 +1271,7 @@
 
 
 <script src="app.js"></script>
+<script src="practice.js"></script>
 
 </body>
 </html>

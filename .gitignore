@@ -5,3 +5,4 @@ backend/node_modules/
 __pycache__/
 backend/data/*.sqlite3*
 /study hub/
+/debug.log

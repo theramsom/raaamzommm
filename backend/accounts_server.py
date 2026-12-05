@@ -1,4 +1,4 @@
-"""Cuentas compartidas de Study Hub. Ejecutar desde la raíz del proyecto."""
+"""Servicio local de datos de Study Hub."""
 import hashlib
 import os
 from pathlib import Path
@@ -9,9 +9,14 @@ import time
 import uuid
 from urllib.parse import urlsplit
 
-from flask import Flask, g, jsonify, request, send_from_directory
+from flask import Flask, g, jsonify, request
 from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
+
+if __package__:
+    from .study_data import add_study_routes
+else:
+    from study_data import add_study_routes
 
 ROOT = Path(__file__).resolve().parent.parent
 SESSION_SECONDS = 30 * 24 * 60 * 60
@@ -23,7 +28,8 @@ def create_app(database=None):
     app.config.update(
         DATABASE=str(database or os.environ.get("STUDY_ACCOUNTS_DB") or
                      ROOT / "backend" / "data" / "accounts.sqlite3"),
-        MAX_CONTENT_LENGTH=16 * 1024,
+        MAX_CONTENT_LENGTH=8 * 1024 * 1024 + 64 * 1024,
+        TRUSTED_HOSTS=["localhost", "127.0.0.1", "[::1]"],
         COOKIE_SECURE=os.environ.get("STUDY_COOKIE_SECURE", "0") == "1",
     )
     Path(app.config["DATABASE"]).parent.mkdir(parents=True, exist_ok=True)
@@ -98,8 +104,13 @@ def create_app(database=None):
             origin = request.headers.get("Origin")
             if origin and urlsplit(origin).netloc != request.host:
                 return fail("Abre Study Hub desde la dirección de su servidor.", 403)
-            if not request.is_json:
+            uploading = request.path == "/api/auth/practice/files" and request.method == "POST"
+            if uploading and request.mimetype != "multipart/form-data":
+                return fail("Selecciona un archivo para adjuntar.", 415)
+            if not uploading and not request.is_json:
                 return fail("Se requiere una solicitud JSON.", 415)
+            if not uploading and request.content_length is not None and request.content_length > 16 * 1024:
+                return fail("La solicitud es demasiado grande.", 413)
         if request.path in ("/api/auth/register", "/api/auth/login") and request.method == "POST":
             now = int(time.time())
             with db():
@@ -213,30 +224,14 @@ def create_app(database=None):
         response.delete_cookie(COOKIE, path="/api/auth", secure=app.config["COOKIE_SECURE"], httponly=True, samesite="Lax")
         return response
 
-    # Solo se publican los archivos del frontend, nunca .env, SQLite o el código del backend.
-    @app.get("/")
-    @app.get("/index.html")
-    def index():
-        return send_from_directory(ROOT, "index.html")
-
-    @app.get("/app.js")
-    def javascript():
-        return send_from_directory(ROOT, "app.js")
-
-    @app.get("/css.css")
-    def stylesheet():
-        return send_from_directory(ROOT, "css.css")
-
-    @app.get("/assets/<path:filename>")
-    def assets(filename):
-        return send_from_directory(ROOT / "assets", filename)
+    add_study_routes(app, db, current_user, body, fail)
 
     return app
 
 
 if __name__ == "__main__":
     from waitress import serve
-    host = os.environ.get("STUDY_HOST", "127.0.0.1")
+    host = "127.0.0.1"
     port = int(os.environ.get("STUDY_PORT", "5000"))
-    print(f"Study Hub: http://{host}:{port}", flush=True)
+    print(f"Servicio local de datos de Study Hub en el puerto {port}.", flush=True)
     serve(create_app(), host=host, port=port, threads=4)

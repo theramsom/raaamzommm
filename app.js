@@ -14,13 +14,11 @@ const DAYS = [
     "Domingo"
 ];
 
-const DEFAULT_ACTIVITY = () => ({});
 const CLASS_API_URL =
     document
         .querySelector('meta[name="study-hub-api"]')
         ?.content
         .replace(/\/+$/, "") || "";
-const LOCAL_ACCOUNT_URL = "http://localhost:5000/";
 
 
 /* =========================
@@ -37,31 +35,29 @@ let currentAccount =
 
 // La identidad activa siempre se confirma con el servidor, no con el caché local.
 let verifiedAccountId = null;
-let teacherGuestSubject = "";
-let accountsNeedLocalServer = location.protocol === "file:";
 let classesRenderVersion = 0;
 
-async function authRequest(endpoint, method = "GET", body){
+async function authRequest(endpoint, method = "GET", body, keepalive = false){
+    if(location.protocol === "file:"){
+        throw new Error("Abre Study Hub desde la terminal con study_hub.py.");
+    }
+    const multipart = body instanceof FormData;
     let response;
     try{
         response = await fetch(`/api/auth/${endpoint}`, {
             method,
             credentials:"same-origin",
-            headers:method === "GET" ? {} : {"Content-Type":"application/json"},
-            body:method === "GET" ? undefined : JSON.stringify(body || {}),
+            headers:method === "GET" || multipart ? {} : {"Content-Type":"application/json"},
+            body:method === "GET" ? undefined : multipart ? body : JSON.stringify(body || {}),
+            keepalive,
             signal:AbortSignal.timeout(15000)
         });
     }catch(error){
         throw new Error("No se pudo conectar con el servidor de cuentas. Comprueba que esté encendido.");
     }
     const data = await response.json().catch(() => null);
-    if(data === null && endpoint === "me" && method === "GET" &&
-        location.port !== "5000" && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) &&
-        (response.ok || response.status === 404)){
-        accountsNeedLocalServer = true;
-    }
     if(!response.ok || data === null){
-        const error = new Error(data?.error || "El servidor de cuentas no está disponible en esta dirección.");
+        const error = new Error(data?.error || "Abre Study Hub desde la terminal con study_hub.py.");
         error.status = response.status;
         throw error;
     }
@@ -80,7 +76,7 @@ function rememberServerAccount(account){
 async function restoreServerSession(){
     currentAccount = null;
     localStorage.removeItem("studyCurrentAccount");
-    if(accountsNeedLocalServer) return;
+    if(location.protocol === "file:") return;
     try{
         const {account} = await authRequest("me");
         rememberServerAccount(account);
@@ -88,7 +84,7 @@ async function restoreServerSession(){
         verifiedAccountId = currentAccount;
         localStorage.setItem("studyCurrentAccount", currentAccount);
     }catch(error){
-        if(error.status !== 401 && !accountsNeedLocalServer) toast(error.message);
+        if(error.status !== 401) showAccountServiceStatus(error.message);
     }
 }
 
@@ -102,12 +98,12 @@ let currentFilter = "all";
 
 let tasks = [];
 
-let hours = 0;
-
-let activity =
-    DEFAULT_ACTIVITY();
-
 let chartWeekOffset = 0;
+let recordedStudy = {byDay:{}, totalMs:0};
+let trackingAccount = null;
+let activeSince = null;
+let lastStudyInput = null;
+const STUDY_IDLE_MS = 60_000;
 
 let boardData = "";
 
@@ -437,117 +433,10 @@ function loadUserData(){
             []
         );
 
-    hours =
-        Number(
-            localStorage.getItem(
-                accountKey("hours")
-            ) || 0
-        );
-
-    const savedActivity =
-        readJSON(
-            accountKey("activity"),
-            {}
-        ) || {};
-
-    activity = {};
-
-    Object.entries(savedActivity).forEach(
-        ([date,value]) => {
-
-            const hoursForDate = Number(value);
-
-            if(
-                /^\d{4}-\d{2}-\d{2}$/.test(date) &&
-                Number.isFinite(hoursForDate) &&
-                hoursForDate >= 0
-            ){
-
-                activity[date] =
-                    Math.round(hoursForDate * 10) / 10;
-
-            }
-
-        }
-    );
-
-    const currentWeekStart =
-        getWeekStart(new Date());
-
-    DAYS.forEach((day,index) => {
-
-        const legacyHours =
-            Number(savedActivity[day]);
-
-        if(
-            Object.prototype.hasOwnProperty.call(
-                savedActivity,
-                day
-            ) &&
-            Number.isFinite(legacyHours) &&
-            legacyHours >= 0
-        ){
-
-            const date =
-                new Date(currentWeekStart);
-
-            date.setDate(
-                date.getDate() + index
-            );
-
-            const key =
-                getDateKey(date);
-
-            if(activity[key] === undefined){
-                activity[key] =
-                    Math.round(legacyHours * 10) / 10;
-            }
-
-        }
-
-    });
-
     boardData =
         localStorage.getItem(
             accountKey("board")
         ) || "";
-
-}
-
-
-/* =========================
-   GUARDAR DATOS
-========================= */
-
-function saveUserData(){
-
-    writeJSON(
-        accountKey("tasks"),
-        tasks
-    );
-
-    localStorage.setItem(
-        accountKey("hours"),
-        String(hours)
-    );
-
-    writeJSON(
-        accountKey("activity"),
-        activity
-    );
-
-    if(
-        canvas &&
-        canvas.width > 0 &&
-        canvas.height > 0
-    ){
-
-        localStorage.setItem(
-            accountKey("board"),
-            canvas.toDataURL("image/png")
-        );
-
-    }
 
 }
 
@@ -561,6 +450,7 @@ document.addEventListener(
     async () => {
 
         setupNavigation();
+        setupStudyTracking();
 
         setupFilters();
 
@@ -613,13 +503,8 @@ document.addEventListener(
                 }
             );
 
-        if(document.getElementById("landing").style.display !== "none"){
-            const accessMode = new URLSearchParams(location.search).get("acceso");
-            if(currentAccount){
-                enterApp();
-            }else if(accessMode === "register" || accessMode === "login"){
-                openAccountPage(accessMode);
-            }
+        if(currentAccount && document.getElementById("landing").style.display !== "none"){
+            enterApp();
         }
 
     }
@@ -640,14 +525,8 @@ function enterApp(){
         );
 
     if(!account || verifiedAccountId !== String(account.id)){
-        openAccountPage("register");
+        showAccessMode("register");
         return;
-    }
-
-    const url = new URL(location.href);
-    if(url.searchParams.has("acceso")){
-        url.searchParams.delete("acceso");
-        history.replaceState(history.state, "", url);
     }
 
     document.getElementById(
@@ -655,8 +534,6 @@ function enterApp(){
     ).style.display = "none";
 
     document.getElementById("access").hidden = true;
-    document.getElementById("teacherAccess").hidden = true;
-    teacherGuestSubject = "";
     const app = document.getElementById("app");
     const profile = document.getElementById("page-profile");
     if(account.accountType === "teacher"){
@@ -681,76 +558,23 @@ function enterApp(){
         : "Planifica tus pendientes y lleva un registro de tus sesiones de estudio.";
     app.classList.add("active");
     showPage("home", true);
-}
-
-function openAccountPage(mode){
-    if(accountsNeedLocalServer){
-        const url = new URL(LOCAL_ACCOUNT_URL);
-        url.searchParams.set("acceso", mode);
-        if(location.href !== url.href) location.assign(url);
-        return;
-    }
-    showAccessMode(mode);
+    trackingAccount = String(account.id);
+    refreshStudyTime();
 }
 
 function showLanding(){
 
-    teacherGuestSubject = "";
+    resetLearningSession();
     document.getElementById("app").classList.remove("active");
     document.getElementById("access").hidden = true;
-    document.getElementById("teacherAccess").hidden = true;
     document.getElementById("teacherPortal").hidden = true;
     document.getElementById("landing").style.display = "";
 
 }
 
-function openTeacherAccess(){
-    teacherGuestSubject = "";
-    document.getElementById("landing").style.display = "none";
-    document.getElementById("access").hidden = true;
-    document.getElementById("app").classList.remove("active");
-    document.getElementById("teacherPortal").hidden = true;
-    document.getElementById("teacherAccess").hidden = false;
-
-    const input = document.getElementById("teacherAccessSubject");
-    input.value = "";
-    input.focus();
-}
-
-function startTeacherPortal(event){
-    event.preventDefault();
-    const input = event.currentTarget.elements.subject;
-    const subject = input.value.trim();
-    if(!subject){
-        input.value = "";
-        input.reportValidity();
-        return;
-    }
-
-    teacherGuestSubject = subject;
-    document.getElementById("teacherAccess").hidden = true;
-    openTeacherPortal();
-}
-
 function openTeacherPortal(account){
-    const portal = document.getElementById("teacherPortal");
-    portal.dataset.mode = account ? "account" : "guest";
-    portal.querySelectorAll("[data-teacher-account]").forEach(element => {
-        element.hidden = !account;
-    });
-    portal.querySelectorAll("[data-teacher-guest]").forEach(element => {
-        element.hidden = Boolean(account);
-    });
-    document.getElementById("teacherModeLabel").textContent = account
-        ? "Espacio docente"
-        : "Acceso temporal · Modo invitado";
-    document.getElementById("teacherWelcomeLabel").textContent = account
-        ? "Tu panel docente"
-        : "Tu materia";
-    document.getElementById("teacherWelcomeTitle").textContent = account
-        ? `Hola, ${account.name}`
-        : teacherGuestSubject;
-    portal.hidden = false;
+    document.getElementById("teacherWelcomeTitle").textContent = `Hola, ${account.name}`;
+    document.getElementById("teacherPortal").hidden = false;
     showTeacherPage("home");
 }
 
@@ -768,30 +592,16 @@ function showTeacherPage(page){
         }
     });
 
-    if(page === "profile" && portal.dataset.mode === "guest"){
-        document.getElementById("teacherProfileSubject").value = teacherGuestSubject;
-    }
     const heading = document.getElementById("teacherPageHeading");
     heading.textContent = selectedButton.lastChild.textContent.trim();
     heading.focus();
     window.scrollTo(0, 0);
 }
 
-function updateTeacherSubject(event){
-    event.preventDefault();
-    if(document.getElementById("teacherPortal").dataset.mode !== "guest") return;
-    const input = event.currentTarget.elements.subject;
-    const subject = input.value.trim();
-    if(!subject){
-        input.value = "";
-        input.reportValidity();
-        return;
-    }
-
-    teacherGuestSubject = subject;
-    input.value = subject;
-    document.getElementById("teacherWelcomeTitle").textContent = subject;
-    toast("Materia actualizada.");
+function showAccountServiceStatus(message){
+    const status = document.getElementById("accountServiceStatus");
+    status.textContent = message;
+    status.hidden = !message;
 }
 
 function showAccessMode(mode){
@@ -814,9 +624,11 @@ function showAccessMode(mode){
 
     document.getElementById("landing").style.display = "none";
     document.getElementById("app").classList.remove("active");
-    document.getElementById("teacherAccess").hidden = true;
     document.getElementById("teacherPortal").hidden = true;
     document.getElementById("access").hidden = false;
+    if(location.protocol === "file:"){
+        showAccountServiceStatus("Para guardar tu cuenta, ejecuta study_hub.py desde la terminal.");
+    }
 
     const registering =
         selectedMode === "register";
@@ -883,10 +695,6 @@ function togglePasswordVisibility(inputId, button){
 
 async function registerAccount(event){
     event.preventDefault();
-    if(accountsNeedLocalServer){
-        openAccountPage("register");
-        return;
-    }
     const form = event.currentTarget;
     const button = form.querySelector('[type="submit"]');
     if(button.disabled) return;
@@ -906,6 +714,7 @@ async function registerAccount(event){
             accountType
         });
         rememberServerAccount(account);
+        showAccountServiceStatus("");
         form.reset();
         document.getElementById("loginEmail").value = account.email;
         showAccessMode("login");
@@ -919,10 +728,6 @@ async function registerAccount(event){
 
 async function loginAccount(event){
     event.preventDefault();
-    if(accountsNeedLocalServer){
-        openAccountPage("login");
-        return;
-    }
     const form = event.currentTarget;
     const button = form.querySelector('[type="submit"]');
     if(button.disabled) return;
@@ -933,6 +738,7 @@ async function loginAccount(event){
             password:document.getElementById("loginPassword").value
         });
         rememberServerAccount(account);
+        showAccountServiceStatus("");
         currentAccount = String(account.id);
         verifiedAccountId = currentAccount;
         localStorage.setItem("studyCurrentAccount", currentAccount);
@@ -1055,6 +861,11 @@ function showPage(
             "Ideas y estrategias para aprender mejor."
         ],
 
+        practice:[
+            "Práctica",
+            "Materiales, mini exámenes y ejercicios por materia."
+        ],
+
         board:[
             "Pizarra",
             "Escribe y dibuja tus ideas."
@@ -1072,7 +883,7 @@ function showPage(
 
         performance:[
             "Rendimiento",
-            "Observa y modifica tu progreso."
+            "Consulta tu progreso y el tiempo registrado automáticamente."
         ],
 
         profile:[
@@ -1111,6 +922,10 @@ function showPage(
             }
         );
 
+    }
+
+    if(page === "practice" && trackingAccount){
+        openPractice();
     }
 
 }
@@ -1413,7 +1228,7 @@ function renderTasks(){
 
         : `
             <div class="card">
-                🎉 No tienes tareas pendientes.
+                No tienes tareas pendientes.
             </div>
         `;
 
@@ -1571,11 +1386,6 @@ function updateStats(){
         percent + "%";
 
     document.getElementById(
-        "hoursHome"
-    ).textContent =
-        hours;
-
-    document.getElementById(
         "performancePercent"
     ).textContent =
         percent + "%";
@@ -1595,11 +1405,6 @@ function updateStats(){
     ).style.width =
         percent + "%";
 
-    document.getElementById(
-        "totalHours"
-    ).textContent =
-        hours;
-
 }
 
 
@@ -1607,340 +1412,129 @@ function updateStats(){
    HORAS
 ========================= */
 
-function getHourInput(){
-
-    const value =
-        Number(
-            document.getElementById(
-                "hourInput"
-            ).value
-        );
-
-    if(
-        !Number.isFinite(value) ||
-        value <= 0
-    ){
-
-        toast(
-            "Coloca una cantidad válida."
-        );
-
-        return null;
-
-    }
-
-    return value;
-
+function formatStudyTime(milliseconds){
+    if(milliseconds > 0 && milliseconds < 60_000) return "<1 min";
+    const minutes = Math.floor(milliseconds / 60_000);
+    const remainder = minutes % 60;
+    return minutes >= 60
+        ? `${Math.floor(minutes / 60)} h${remainder ? ` ${remainder} min` : ""}`
+        : `${minutes} min`;
 }
 
-
-function addHours(){
-
-    const value =
-        getHourInput();
-
-    if(value === null){
-        return;
-    }
-
-    hours =
-        Math.round(
-            (hours + value) * 10
-        ) / 10;
-
-    const today =
-        getDateKey(new Date());
-
-    activity[today] =
-        Math.round(
-            ((Number(activity[today]) || 0) + value) * 10
-        ) / 10;
-
-    saveUserData();
-
-    updateStats();
-
+function renderStudyTime(){
+    const todayMs = recordedStudy.byDay[getDateKey(new Date())] || 0;
+    document.getElementById("hoursHome").textContent = formatStudyTime(todayMs);
+    document.getElementById("totalHours").textContent = formatStudyTime(recordedStudy.totalMs);
+    document.getElementById("todayStudyTime").textContent = formatStudyTime(todayMs);
     renderChart();
-
-    document.getElementById(
-        "hourInput"
-    ).value = "";
-
-    toast(
-        "Horas añadidas."
-    );
-
 }
 
-
-function subtractHours(){
-
-    const value =
-        getHourInput();
-
-    if(value === null){
-        return;
+async function refreshStudyTime(interval){
+    const accountId = trackingAccount;
+    if(!accountId) return;
+    const status = document.getElementById("studyTrackingStatus");
+    try{
+        const summary = interval
+            ? await authRequest("activity", "POST", interval, true)
+            : await authRequest("activity");
+        if(accountId !== trackingAccount || summary.totalMs < recordedStudy.totalMs) return;
+        recordedStudy = summary;
+        status.textContent = "";
+        renderStudyTime();
+    }catch(error){
+        if(accountId === trackingAccount){
+            status.textContent = "El servicio local no pudo guardar o consultar el tiempo en este momento.";
+        }
     }
-
-    hours =
-        Math.max(
-            0,
-            Math.round(
-                (hours - value) * 10
-            ) / 10
-        );
-
-    const today =
-        getDateKey(new Date());
-
-    activity[today] =
-        Math.max(
-            0,
-            Math.round(
-                ((Number(activity[today]) || 0) - value) * 10
-            ) / 10
-        );
-
-    saveUserData();
-
-    updateStats();
-
-    renderChart();
-
-    document.getElementById(
-        "hourInput"
-    ).value = "";
-
-    toast(
-        "Horas restadas."
-    );
-
 }
 
-
-function editHours(){
-
-    const value =
-        prompt(
-            "¿Cuántas horas quieres tener en total?",
-            hours
-        );
-
-    if(value === null){
-        return;
-    }
-
-    const number =
-        Number(value);
-
-    if(
-        !Number.isFinite(number) ||
-        number < 0
-    ){
-
-        toast(
-            "Cantidad inválida."
-        );
-
-        return;
-
-    }
-
-    hours =
-        Math.round(
-            number * 10
-        ) / 10;
-
-    saveUserData();
-
-    updateStats();
-
-    toast(
-        "Total actualizado."
-    );
-
+function flushStudyTime(pause = false){
+    if(activeSince === null) return;
+    const end = Math.min(performance.now(), lastStudyInput + STUDY_IDLE_MS);
+    const start = Math.max(activeSince, end - STUDY_IDLE_MS);
+    activeSince = pause || end === lastStudyInput + STUDY_IDLE_MS ? null : end;
+    const startTimestamp = Math.round(performance.timeOrigin + start);
+    const endTimestamp = Math.round(performance.timeOrigin + end);
+    if(endTimestamp <= startTimestamp) return;
+    return refreshStudyTime({
+        start:startTimestamp,
+        end:endTimestamp,
+        offset:-new Date().getTimezoneOffset()
+    });
 }
 
-
-function resetHours(){
-
-    if(
-        !confirm(
-            "¿Seguro que quieres reiniciar tus horas a 0?"
-        )
-    ){
-
-        return;
-
+function setupStudyTracking(){
+    const noteActivity = event => {
+        if(!event.isTrusted || !trackingAccount || document.hidden || !document.hasFocus()) return;
+        if(event.type === "pointermove" && !event.buttons) return;
+        const now = performance.now();
+        if(activeSince === null || now - lastStudyInput >= STUDY_IDLE_MS){
+            flushStudyTime(true);
+            activeSince = now;
+        }
+        lastStudyInput = now;
+    };
+    for(const event of ["pointerdown", "pointermove", "keydown", "input", "wheel", "touchmove"]){
+        document.addEventListener(event, noteActivity, {capture:true, passive:true});
     }
-
-    hours = 0;
-
-    saveUserData();
-
-    updateStats();
-
-    toast(
-        "Horas reiniciadas a 0."
-    );
-
+    window.setInterval(() => flushStudyTime(), 10_000);
+    window.addEventListener("blur", () => flushStudyTime(true));
+    window.addEventListener("pagehide", () => flushStudyTime(true));
+    document.addEventListener("visibilitychange", () => {
+        if(document.hidden) flushStudyTime(true);
+        else if(trackingAccount) refreshStudyTime();
+    });
 }
 
-
-/* =========================
-   GRÁFICO
-========================= */
+function resetLearningSession(){
+    trackingAccount = null;
+    activeSince = null;
+    lastStudyInput = null;
+    recordedStudy = {byDay:{}, totalMs:0};
+    chartWeekOffset = 0;
+    document.getElementById("studyTrackingStatus").textContent = "";
+    renderStudyTime();
+    resetPractice();
+}
 
 function renderChart(){
-
-    const chart =
-        document.getElementById(
-            "chart"
-        );
-
-    chart.innerHTML = "";
-
-    const weekStart =
-        getWeekStart(new Date());
-
-    weekStart.setDate(
-        weekStart.getDate() +
-        chartWeekOffset * 7
-    );
-
-    const weekEnd =
-        new Date(weekStart);
-
-    weekEnd.setDate(
-        weekEnd.getDate() + 6
-    );
-
-    document.getElementById(
-        "chartWeekLabel"
-    ).textContent =
-        (chartWeekOffset === 0 ? "Esta semana · " : "") +
-        formatDate(getDateKey(weekStart)) +
-        " – " +
-        formatDate(getDateKey(weekEnd));
-
-    document.getElementById(
-        "nextChartWeek"
-    ).disabled =
-        chartWeekOffset === 0;
-
-    const today =
-        getDateKey(new Date());
-
-    const weekDays =
-        DAYS.map((day,index) => {
-
-            const date =
-                new Date(weekStart);
-
-            date.setDate(
-                date.getDate() + index
-            );
-
-            const key =
-                getDateKey(date);
-
-            return {
-                date,
-                key,
-                day,
-                value:Number(activity[key]) || 0
-            };
-
-        });
-
-    const max =
-        Math.max(
-            1,
-            ...weekDays.map(item => item.value)
-        );
-
-    weekDays.forEach(({date,key,day,value}) => {
-
-        const container =
-            document.createElement("div");
-
-        container.className = "day";
-
-        const isFuture =
-            key > today;
-
-        const barHeight =
-            Math.max(
-                value ? 4 : 1,
-                value / max * 100
-            );
-
-        const barArea =
-            document.createElement("div");
-
-        barArea.className = "barArea";
-
-        const bar =
-            document.createElement("div");
-
-        bar.className = "bar";
-        bar.style.height = barHeight + "%";
-        bar.title =
-            `${value.toLocaleString("es-PE")} h · ${formatDate(key)}`;
-
-        barArea.appendChild(bar);
-
-        const label =
-            document.createElement("button");
-
-        label.type = "button";
-        label.disabled = isFuture;
-        label.setAttribute(
-            "aria-label",
-            `${day} ${formatDate(key)}: ${value} horas` +
-            (isFuture ? "" : ". Selecciona para editar")
-        );
-
-        const weekday =
-            document.createElement("span");
-
-        weekday.textContent =
-            date
-                .toLocaleDateString(
-                    "es-PE",
-                    {weekday:"short"}
-                )
-                .replace(/\.$/,"");
-
-        const dayNumber =
-            document.createElement("span");
-
-        dayNumber.textContent =
-            date.getDate();
-
-        label.append(
-            weekday,
-            dayNumber
-        );
-
-        if(!isFuture){
-            label.addEventListener(
-                "click",
-                () => editDay(key)
-            );
-        }
-
-        container.append(
-            barArea,
-            label
-        );
-
-        chart.appendChild(container);
-
+    const chart = document.getElementById("chart");
+    const weekStart = getWeekStart(new Date());
+    weekStart.setDate(weekStart.getDate() + chartWeekOffset * 7);
+    const days = DAYS.map((day, index) => {
+        const date = new Date(weekStart);
+        date.setDate(date.getDate() + index);
+        const key = getDateKey(date);
+        return {date, day, key, value:recordedStudy.byDay[key] || 0};
     });
+    document.getElementById("chartWeekLabel").textContent =
+        (chartWeekOffset === 0 ? "Esta semana · " : "") +
+        formatDate(days[0].key) + " – " + formatDate(days[6].key);
+    document.getElementById("nextChartWeek").disabled = chartWeekOffset === 0;
 
+    const max = Math.max(1, ...days.map(day => day.value));
+    chart.replaceChildren(...days.map(({date, day, key, value}) => {
+        const container = document.createElement("div");
+        container.className = "day";
+        container.setAttribute("role", "listitem");
+        container.setAttribute("aria-label", `${day} ${formatDate(key)}, ${formatStudyTime(value)}`);
+        const duration = document.createElement("span");
+        duration.className = "chart-duration";
+        duration.textContent = formatStudyTime(value);
+        const barArea = document.createElement("div");
+        barArea.className = "barArea";
+        const bar = document.createElement("div");
+        bar.className = "bar";
+        bar.style.height = `${value ? Math.max(4, value / max * 100) : 0}%`;
+        bar.hidden = value === 0;
+        barArea.append(bar);
+        const label = document.createElement("span");
+        label.className = "chart-day-label";
+        label.textContent = `${day.slice(0, 3)} ${date.getDate()}`;
+        container.append(duration, barArea, label);
+        return container;
+    }));
 }
-
 
 function changeChartWeek(direction){
 
@@ -1951,53 +1545,6 @@ function changeChartWeek(direction){
         );
 
     renderChart();
-
-}
-
-
-function editDay(dateKey){
-
-    const date =
-        new Date(dateKey + "T00:00:00");
-
-    const value =
-        prompt(
-            `Horas estudiadas el ${date.toLocaleDateString("es-PE")}:`,
-            activity[dateKey] || 0
-        );
-
-    if(value === null){
-        return;
-    }
-
-    const number =
-        Number(value);
-
-    if(
-        !Number.isFinite(number) ||
-        number < 0
-    ){
-
-        toast(
-            "Cantidad inválida."
-        );
-
-        return;
-
-    }
-
-    activity[dateKey] =
-        Math.round(
-            number * 10
-        ) / 10;
-
-    saveUserData();
-
-    renderChart();
-
-    toast(
-        "Horas del día actualizadas."
-    );
 
 }
 
@@ -2725,7 +2272,7 @@ async function saveAccount(){
 
     if(!account){
         toast("Inicia sesión para editar tu perfil.");
-        openAccountPage("login");
+        showAccessMode("login");
         return;
     }
 
@@ -2868,7 +2415,7 @@ async function deleteCurrentAccount(){
 
     const confirmed =
         confirm(
-            `¿Seguro que quieres eliminar la cuenta de "${account.name}" del servidor?\n\nYa no podrás iniciar sesión con ella desde ningún dispositivo. Se eliminarán también sus tareas, horas, rendimiento y pizarra de este navegador.`
+            `¿Seguro que quieres eliminar la cuenta de "${account.name}"? También se eliminarán su tiempo registrado, sus materiales y preguntas de práctica, y sus tareas y pizarra de este navegador.`
         );
 
     if(!confirmed){
@@ -2921,11 +2468,6 @@ async function deleteCurrentAccount(){
     showLanding();
 
     tasks = [];
-
-    hours = 0;
-
-    activity =
-        DEFAULT_ACTIVITY();
 
     boardData = "";
 
@@ -3006,7 +2548,7 @@ function loadProfile(){
     ).textContent =
         account.name;
 
-    if(account.accountType === "teacher" && document.getElementById("teacherPortal").dataset.mode === "account"){
+    if(account.accountType === "teacher"){
         document.getElementById("teacherWelcomeTitle").textContent = `Hola, ${account.name}`;
     }
 
@@ -3128,6 +2670,7 @@ async function selectAccount(id){
         return;
     }
 
+    await flushStudyTime(true);
     try{
         await authRequest("logout", "POST");
     }catch(error){
@@ -3136,6 +2679,7 @@ async function selectAccount(id){
     }
     verifiedAccountId = null;
     currentAccount = null;
+    resetLearningSession();
     localStorage.removeItem("studyCurrentAccount");
     document.getElementById("loginEmail").value = account.email;
     showAccessMode("login");
@@ -3145,6 +2689,7 @@ async function selectAccount(id){
 
 async function logout(){
 
+    await flushStudyTime(true);
     try{
         await authRequest("logout", "POST");
     }catch(error){
@@ -3399,9 +2944,14 @@ function openClassModal(){
 
     }
 
+    if(document.getElementById("teacher-page-classes").hidden){
+        showTeacherPage("classes");
+    }
+
     document
         .getElementById("classModal")
         .classList.add("open");
+    document.getElementById("className").focus();
 
 }
 

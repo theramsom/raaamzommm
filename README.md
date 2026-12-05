@@ -1,6 +1,6 @@
 # Study Hub
 
-## Cuentas persistentes con Python
+## Abrir Study Hub en este equipo
 
 El registro, el inicio de sesión y el perfil usan ahora Python + Flask + SQLite.
 La base `backend/data/accounts.sqlite3` conserva cada correo junto a su hash de
@@ -14,53 +14,34 @@ Desde PowerShell en la raíz del proyecto:
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt
-.\.venv\Scripts\python.exe backend/accounts_server.py
+.\.venv\Scripts\python.exe study_hub.py
 ```
 
-Abre **http://localhost:5000**. Para las cuentas, utiliza esta dirección en vez de
-abrir `index.html` como archivo o usar Live Server. El servidor publica únicamente
-el HTML, CSS, JavaScript e imágenes; no publica `.env` ni la base de datos.
-Las clases y la IA conservan su backend Node en el puerto 3000.
-
-### Otro celular en la misma red
-
-Inicia Python con acceso a la red local:
-
-```powershell
-$env:STUDY_HOST = "0.0.0.0"
-.\.venv\Scripts\python.exe backend/accounts_server.py
-```
-
-En el celular abre `http://IP-DE-TU-LAPTOP:5000`, sustituyendo la IP por la IPv4
-de tu laptop. Ambos dispositivos deben estar en la misma Wi-Fi y la laptop debe
-permanecer encendida. Si Windows bloquea el puerto, configura acceso únicamente
-para tu red privada. No cambies `localhost` por la IP en cada teléfono: todos
-deben abrir la misma dirección del servidor.
-
-### Acceso desde cualquier lugar
-
-Hace falta alojar este backend en un servidor con HTTPS y almacenamiento
-persistente. Configura `STUDY_HOST=0.0.0.0`, `STUDY_PORT` con el puerto del hosting,
-`STUDY_COOKIE_SECURE=1` y `STUDY_ACCOUNTS_DB` apuntando a un disco persistente.
-Estas variables se leen del entorno de Python, no de `backend/.env` (ese archivo
-lo usa Node). Waitress sirve la aplicación. No uses SQLite sobre un disco efímero
-ni instancias con bases independientes. Conserva copias de seguridad de la base
-en un lugar privado. El proyecto todavía no está publicado en internet.
+El comando abre la interfaz local. La terminal mantiene la aplicación disponible
+hasta que pulses `Ctrl+C`. El proceso escucha únicamente en este equipo.
+`backend/accounts_server.py` puede ejecutarse por separado como servicio de datos.
+Las clases y la IA usan su servicio Node en el puerto 3000.
 
 ### Alcance y cuentas anteriores
 
-- Las cuentas nuevas y los cambios de perfil se comparten entre dispositivos
-  que acceden al mismo servidor. Crear otra instancia con otra base crea un
-  conjunto distinto de cuentas.
-- Las tareas, la pizarra y las métricas siguen guardándose en cada navegador;
-  iniciar sesión en otro aparato no las sincroniza.
+- Las cuentas y los cambios de perfil se conservan en la base de datos local.
+- Rendimiento registra en SQLite el tiempo de uso activo por día para estudiantes
+  y usuarios personales. El registro se pausa al cambiar de ventana, ocultar la
+  aplicación o pasar un minuto sin interacción.
+- En Práctica puedes adjuntar materiales por materia, añadir preguntas con
+  respuestas esperadas y corregir ejercicios o mini exámenes. Los materiales y
+  la última corrección de cada materia se guardan por cuenta. Las preguntas de
+  un archivo adjunto se añaden desde el editor.
+- Las tareas y la pizarra se guardan en el navegador. Las anotaciones de horas
+  anteriores se conservan en las copias de seguridad del perfil. El gráfico
+  actual muestra los intervalos medidos automáticamente.
 - Las cuentas creadas antes de este cambio eran locales: **no se importan
   automáticamente**. Debes registrarlas una vez en el nuevo servidor. Sus datos
   antiguos no se borran, pero quedan vinculados al identificador local anterior.
   Exporta una copia desde la versión anterior si necesitas conservarlos para
   una migración posterior. Restaurar una copia local no crea cuentas en Python.
-- La opción de profesor sigue siendo un tipo de cuenta elegido por el usuario,
-  no una acreditación de identidad docente.
+- Para entrar al panel docente, selecciona **Profesor** al registrarte e inicia
+  sesión con esa cuenta.
 
 Pruebas del registro, persistencia, sesiones, perfiles y protecciones:
 
@@ -179,28 +160,7 @@ El frontend mantiene cada tecnología en su propio archivo: `index.html` contien
 la estructura, `css.css` los estilos y `app.js` la lógica de la aplicación. El
 backend permanece separado en `backend/`.
 
-## Inicio rápido
-
-### 1) Ejecutar la interfaz web
-
-Puedes abrir el proyecto de dos maneras:
-
-- haciendo doble clic sobre `index.html`, o
-- creando un servidor local desde la carpeta del proyecto.
-
-Ejemplo:
-
-```bash
-python -m http.server 8000
-```
-
-Después accede a:
-
-```text
-http://localhost:8000
-```
-
-### 2) Ejecutar el backend local
+## Iniciar el servicio local de clases
 
 Desde la carpeta `backend`:
 
@@ -223,24 +183,7 @@ Luego inicia el backend:
 npm start
 ```
 
-La API quedará disponible en:
-
-```text
-http://localhost:3000
-```
-
-En el frontend, el valor inicial de `<meta name="study-hub-api">` apunta a
-`http://localhost:3000`. Al publicar el frontend, cambia su contenido por la URL
-pública del backend, por ejemplo `https://tu-backend.example.com`.
-
-### 3) Compartir clases por Internet con Supabase
-
-El archivo JSON local solo comparte clases entre usuarios que se conecten al mismo
-backend local. Para que estén disponibles por Internet:
-
-1. Crea un proyecto de Supabase y ejecuta [`backend/schema.sql`](./backend/schema.sql) en el SQL Editor.
-2. En las variables privadas del servicio donde alojes el backend, configura `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY` con los valores de tu proyecto. Nunca pongas la clave `service_role` en `index.html`, `app.js` ni en el frontend publicado.
-3. Aloja el backend con Node.js 18 o posterior y actualiza la etiqueta `study-hub-api` del frontend con la URL pública del backend.
+La aplicación se conecta al servicio de clases por el puerto 3000 del equipo.
 
 Si las variables de Supabase están configuradas, las clases se guardan en la nube;
 si no, se usa el archivo local. Las clases compartidas no verifican la identidad
