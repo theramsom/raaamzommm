@@ -20,7 +20,34 @@ python -m venv .venv
 El comando abre la interfaz local. La terminal mantiene la aplicación disponible
 hasta que pulses `Ctrl+C`. El proceso escucha únicamente en este equipo.
 `backend/accounts_server.py` puede ejecutarse por separado como servicio de datos.
-Las clases y la IA usan su servicio Node en el puerto 3000.
+Las cuentas, las clases compartidas, las prácticas y VCCI AI se sirven desde
+Python en el mismo puerto. El servicio Node anterior queda disponible como
+referencia de la versión antigua. Sus clases no se trasladan automáticamente
+a SQLite.
+
+### Recorrido de una clase
+
+1. El profesor crea la clase, elige una sección y comparte el código.
+2. El alumno inicia sesión como estudiante y pega el código en **Clases**.
+3. El profesor publica una práctica de respuestas breves desde **Prácticas**.
+4. El alumno la entrega desde **Clases** y recibe retroalimentación inmediata.
+   El profesor consulta aciertos por pregunta y entregas en **Avance**.
+
+### VCCI AI
+
+El alumno puede pedir explicaciones, verificar, corregir, comparar o investigar
+en la web con fuentes. En **Revisión con IA**, el profesor puede adjuntar
+hasta cuatro archivos por consulta, con un máximo de 8 MB entre todos.
+El resultado es una propuesta que el docente revisa.
+
+Python toma `OPENAI_API_KEY` del entorno o de `backend/.env`. Configura una
+clave de un proyecto con acceso a la API Responses y mantén el archivo fuera de
+Git. `OPENAI_MODEL` es opcional y su valor predeterminado es `gpt-5-mini`.
+Solo se envían al proveedor los mensajes y adjuntos de la consulta.
+Quita los datos personales de los trabajos antes de adjuntarlos.
+Cada cuenta tiene un cupo de 30 consultas respondidas por día, compartido entre
+las herramientas de VCCI AI. Se renueva a medianoche en Lima. Los fallos del
+proveedor no consumen el cupo.
 
 ### Alcance y cuentas anteriores
 

@@ -3,7 +3,6 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="study-hub-api" content="http://localhost:3000">
 <title>Study Hub</title>
 
 <link rel="stylesheet" href="css.css">
@@ -38,9 +37,12 @@
             <p class="landing-description">Tus tareas, tu estudio y tu progreso en un solo lugar.</p>
             <button class="enter" onclick="enterApp()">Ingresar</button>
         </div>
-        <aside class="vox-companion" aria-label="Un mensaje de Vox">
-            <p class="vox-message">Tú pon las ganas.<br>Vamos paso a paso.</p>
-            <img src="assets/vox-mascota-transparente.png" alt="Vox, la mascota de Study Hub, saludando" width="340" height="255">
+        <aside class="vcci-companion" aria-label="Un mensaje de VCCI AI">
+            <p class="vcci-message">Cada intento cuenta.<br>Hoy puedes llegar más lejos.</p>
+            <figure class="vcci-figure">
+                <img src="assets/VCCI%20AI.svg" alt="Átomo con tres órbitas" width="180" height="180">
+                <figcaption>VCCI AI</figcaption>
+            </figure>
         </aside>
     </div>
 </section>
@@ -177,7 +179,9 @@
             <button type="button" data-teacher-page="classes" onclick="showTeacherPage('classes')"><span aria-hidden="true">▣</span> Clases</button>
             <button type="button" data-teacher-page="sections" onclick="showTeacherPage('sections')"><span aria-hidden="true">⊞</span> Secciones</button>
             <button type="button" data-teacher-page="students" onclick="showTeacherPage('students')"><span aria-hidden="true">♙</span> Estudiantes</button>
+            <button type="button" data-teacher-page="assignments" onclick="showTeacherPage('assignments')"><span aria-hidden="true">▤</span> Prácticas</button>
             <button type="button" data-teacher-page="progress" onclick="showTeacherPage('progress')"><span aria-hidden="true">◔</span> Avance</button>
+            <button type="button" data-teacher-page="review" onclick="showTeacherPage('review')"><span aria-hidden="true">✦</span> Revisión con IA</button>
             <button type="button" data-teacher-page="profile" onclick="showTeacherPage('profile')"><span aria-hidden="true">●</span> Perfil</button>
         </nav>
         <div class="teacher-sidebar-actions">
@@ -197,7 +201,7 @@
                     <p>Organiza tus clases y consulta la participación de tus estudiantes.</p>
                     <button class="primary" type="button" onclick="openClassModal()">Crear una clase</button>
                 </div>
-                <img src="assets/vox-mascota-transparente.png" alt="" width="340" height="255">
+                <img src="assets/VCCI%20AI.svg" alt="" width="180" height="180">
             </div>
             <section class="teacher-overview" aria-labelledby="teacherOverviewHeading">
                 <h2 id="teacherOverviewHeading">Resumen de tus clases</h2>
@@ -207,27 +211,25 @@
                 </dl>
                 <p id="teacherOverviewStatus" class="muted" role="status"></p>
             </section>
-            <h2 class="teacher-shortcuts-heading">Accesos rápidos</h2>
+            <h2 class="teacher-shortcuts-heading">Empieza con tu primera práctica</h2>
             <div class="teacher-shortcuts">
-                <button class="card" type="button" onclick="showTeacherPage('classes')"><span class="teacher-shortcut-icon" aria-hidden="true">▣</span><strong>Mis clases</strong><span>Consulta tus clases y sus códigos.</span></button>
-                <button class="card" type="button" onclick="showTeacherPage('students')"><span class="teacher-shortcut-icon" aria-hidden="true">♙</span><strong>Estudiantes</strong><span>Consulta las inscripciones por clase.</span></button>
-                <button class="card" type="button" onclick="showTeacherPage('profile')"><span class="teacher-shortcut-icon" aria-hidden="true">●</span><strong>Mi perfil</strong><span>Edita tu nombre, correo y grado.</span></button>
+                <button class="card" type="button" onclick="showTeacherPage('classes')"><span class="teacher-shortcut-icon" aria-hidden="true">▣</span><strong>Comparte el código</strong><span>Crea una clase e invita a tus alumnos.</span></button>
+                <button class="card" type="button" onclick="showTeacherPage('assignments')"><span class="teacher-shortcut-icon" aria-hidden="true">▤</span><strong>Publica una práctica</strong><span>Escribe las preguntas y su clave de respuestas.</span></button>
+                <button class="card" type="button" onclick="showTeacherPage('progress')"><span class="teacher-shortcut-icon" aria-hidden="true">◔</span><strong>Revisa los resultados</strong><span>Detecta qué preguntas necesita repasar el grupo.</span></button>
             </div>
         </section>
 
         <section id="teacher-page-classes" class="teacher-page card" aria-label="Clases" hidden>
             <h2>Mis clases</h2>
             <p>Crea una clase y comparte su código con tus estudiantes.</p>
-            <button class="primary teacher-create-class" id="createClassButton" type="button" onclick="openClassModal()" disabled>+ Crear clase</button>
+            <button class="primary teacher-create-class" type="button" onclick="openClassModal()">+ Crear clase</button>
             <div class="class-list" id="teacherClasses" aria-live="polite"></div>
         </section>
 
         <section id="teacher-page-sections" class="teacher-page card" aria-label="Secciones" hidden>
             <h2>Grupos de tu materia</h2>
-            <p>La asignación de clases a estos grupos está pendiente.</p>
-            <ul class="teacher-sections" aria-label="Secciones previstas">
-                <li>Sección A</li><li>Sección B</li><li>Sección C</li><li>Sección D</li>
-            </ul>
+            <p>Elige la sección cuando crees una clase.</p>
+            <ul class="teacher-sections" id="teacherSections" aria-label="Clases por sección"></ul>
         </section>
 
         <section id="teacher-page-students" class="teacher-page card" aria-label="Estudiantes" hidden>
@@ -235,9 +237,63 @@
             <div class="class-list" id="teacherEnrollments" aria-live="polite"></div>
         </section>
 
+        <section id="teacher-page-assignments" class="teacher-page card study-panel" aria-label="Prácticas" hidden>
+            <h2>Nueva práctica para una clase</h2>
+            <p class="muted">Usa preguntas de respuesta breve. La página compara cada entrega con la clave y reconoce equivalencias como 3 y 3,0.</p>
+            <form class="study-form" id="assignmentForm">
+                <div class="form">
+                    <label for="assignmentClass">Clase</label>
+                    <select id="assignmentClass" required></select>
+                </div>
+                <div class="form">
+                    <label for="assignmentTitle">Título</label>
+                    <input id="assignmentTitle" required maxlength="100" placeholder="Ej. Estructura del átomo">
+                </div>
+                <div id="assignmentQuestions" class="study-stack"></div>
+                <div class="study-actions">
+                    <button class="secondary" id="addAssignmentQuestion" type="button">Añadir pregunta</button>
+                    <button class="primary" id="publishAssignment" type="submit" disabled>Publicar práctica</button>
+                </div>
+                <p id="assignmentStatus" role="status"></p>
+            </form>
+        </section>
+
         <section id="teacher-page-progress" class="teacher-page card" aria-label="Avance" hidden>
-            <h2>Avance por estudiante</h2>
-            <div class="empty">El seguimiento de actividades por estudiante todavía no está disponible.</div>
+            <h2>Resultados de las prácticas</h2>
+            <p class="muted">Consulta los aciertos por pregunta y abre una entrega para ver las respuestas.</p>
+            <div class="study-stack" id="teacherResults" aria-live="polite"></div>
+        </section>
+
+        <section id="teacher-page-review" class="teacher-page card study-panel" aria-label="Revisión con IA" hidden>
+            <div class="ai-header">
+                <img src="assets/VCCI%20AI.svg" alt="" width="52" height="52">
+                <div>
+                    <h2>VCCI AI para docentes</h2>
+                    <p class="muted">Revisa exámenes y tareas, compara materiales o prepara una evaluación.</p>
+                </div>
+            </div>
+            <form class="study-form" id="teacherAiForm">
+                <div class="form">
+                    <label for="teacherAiMode">¿Qué necesitas?</label>
+                    <select name="mode" id="teacherAiMode">
+                        <option value="evaluar">Revisar una tarea o un examen</option>
+                        <option value="comparar">Comparar materiales</option>
+                        <option value="preparar">Preparar una evaluación</option>
+                    </select>
+                </div>
+                <div class="form">
+                    <label for="teacherAiFiles">Archivos de referencia</label>
+                    <input type="file" id="teacherAiFiles" name="files" multiple accept=".pdf,.docx,.txt,.png,.jpg,.jpeg,.webp" aria-describedby="teacherAiFilesHelp">
+                    <p class="muted" id="teacherAiFilesHelp">Hasta cuatro archivos y 8 MB en total. Puedes adjuntar la consigna, el trabajo y la rúbrica. Retira nombres y datos personales antes de enviar a OpenAI.</p>
+                </div>
+                <div class="form">
+                    <label for="teacherAiMessage">Instrucciones y criterios</label>
+                    <textarea name="message" id="teacherAiMessage" required maxlength="6000" rows="4" placeholder="Ej. Revisa las respuestas con la rúbrica adjunta y sugiere un comentario por pregunta."></textarea>
+                </div>
+                <button class="primary" type="submit">Consultar a VCCI AI</button>
+                <p id="teacherAiStatus" role="status"></p>
+            </form>
+            <section id="teacherAiResult" class="study-box" aria-label="Propuesta de revisión" hidden></section>
         </section>
 
         <section id="teacher-page-profile" class="teacher-page" aria-label="Perfil" hidden>
@@ -292,7 +348,7 @@
         </button>
 
         <button class="nav" data-page="ai">
-            ✦ &nbsp; Asistente IA
+            ✦ &nbsp; VCCI AI
         </button>
 
         <button class="nav" data-page="classes" id="studentClassesNav">
@@ -361,6 +417,12 @@
                     Todo lo esencial de tu vida escolar en un solo lugar.
                 </p>
 
+            </div>
+
+            <div id="studentClassGuide" class="card study-panel student-class-guide" hidden>
+                <h2>Empieza con tu clase</h2>
+                <p>Usa el código de tu profesor, resuelve tu primera práctica y revisa tus respuestas al entregarla.</p>
+                <button class="secondary" type="button" onclick="showPage('classes')">Ver mis clases</button>
             </div>
 
             <div class="section">
@@ -635,24 +697,39 @@
         ========================= -->
 
         <section class="page" id="page-ai">
-
-            <div class="card">
-
-                <p style="color:#777;font-size:12px;margin-top:8px">
-                    Aquí podrás encontrar apoyo para tus preguntas y sesiones de estudio.
-                </p>
-
-                <div
-                    style="
-                    margin-top:25px;
-                    padding:20px;
-                    background:#f2f2f2;
-                    border-radius:12px;">
-                    Esta función se habilitará al conectar un servicio mediante un servidor seguro.
+            <div class="card study-panel">
+                <div class="ai-header">
+                    <img src="assets/VCCI%20AI.svg" alt="" width="52" height="52">
+                    <div>
+                        <h2>VCCI AI</h2>
+                        <p class="muted">Verifica, corrige, compara e investiga.</p>
+                        <p class="muted">Hasta 30 preguntas al día por cuenta. El cupo se renueva a medianoche, hora de Lima.</p>
+                    </div>
                 </div>
-
+                <div id="studyChat" class="study-stack ai-chat" role="log" aria-label="Conversación con VCCI AI"></div>
+                <form class="study-form" id="studyAiForm">
+                    <div class="form">
+                        <label for="studyAiMode">Acción</label>
+                        <select id="studyAiMode">
+                            <option value="explicar">Explicar paso a paso</option>
+                            <option value="verificar">Verificar una respuesta</option>
+                            <option value="corregir">Corregir mi texto</option>
+                            <option value="reescribir">Reescribir un texto</option>
+                            <option value="comparar">Comparar conceptos</option>
+                            <option value="investigar">Investigar en la web</option>
+                        </select>
+                    </div>
+                    <div class="form">
+                        <label for="studyAiMessage">Tu consulta</label>
+                        <textarea id="studyAiMessage" required maxlength="4000" rows="3" placeholder="Ej. ¿En qué se diferencian un átomo y una molécula?"></textarea>
+                    </div>
+                    <div class="study-actions">
+                        <button class="primary" type="submit">Enviar</button>
+                        <button type="button" class="secondary" id="clearStudyChat">Nueva conversación</button>
+                    </div>
+                    <p id="studyAiStatus" role="status"></p>
+                </form>
             </div>
-
         </section>
 
 
@@ -661,39 +738,19 @@
         ========================= -->
 
         <section class="page" id="page-classes">
-
-            <div
-                class="card"
-                id="studentPanel"
-                style="display:none;margin-top:15px;">
-
-                <div class="section" style="margin-top:0">
-
-                    <div>
-                        <h3>
-                            Mis clases
-                        </h3>
-
-                        <p class="muted">
-                            La opción para unirse a una clase todavía no está disponible.
-                        </p>
+            <div class="card study-panel" id="studentPanel">
+                <h2>Mis clases</h2>
+                <form class="study-form" id="joinClassForm">
+                    <div class="form">
+                        <label for="joinClassCode">Código que compartió tu profesor</label>
+                        <input id="joinClassCode" maxlength="12" autocomplete="off" required>
                     </div>
-
-                    <button
-                        class="primary"
-                        type="button"
-                        disabled
-                        title="Unirse a clases estará disponible próximamente">
-                        + Unirse a clase
-                    </button>
-
-                </div>
-
-                <div
-                    class="class-list"
-                    id="studentClasses">
-                </div>
-
+                    <button class="primary" type="submit">Unirme a la clase</button>
+                    <p id="joinClassStatus" role="status"></p>
+                </form>
+                <div class="class-list" id="studentClasses" aria-live="polite"></div>
+                <h2>Prácticas de mis clases</h2>
+                <div class="study-stack" id="studentAssignments" aria-live="polite"></div>
             </div>
         </section>
 
@@ -1238,6 +1295,7 @@
 
             <input
                 id="className"
+                maxlength="100"
                 placeholder="Ej. Matemáticas 4.º B">
 
         </div>
@@ -1246,19 +1304,25 @@
         <div class="form">
 
             <label for="classCode">
-                Código de clase
+                Código de clase (opcional)
             </label>
 
             <input
                 id="classCode"
-                placeholder="Ej. MAT4B">
+                maxlength="12"
+                placeholder="Se genera si lo dejas vacío">
 
         </div>
 
 
-        <button
-            class="primary"
-            onclick="createClass()">
+        <div class="form">
+            <label for="classSection">Sección</label>
+            <select id="classSection">
+                <option>General</option><option>A</option><option>B</option><option>C</option><option>D</option>
+            </select>
+        </div>
+
+        <button id="saveClassButton" class="primary" onclick="createClass()">
             Crear clase
         </button>
 
@@ -1272,6 +1336,8 @@
 
 <script src="app.js"></script>
 <script src="practice.js"></script>
+<script src="classroom.js"></script>
+<script src="study-ai.js"></script>
 
 </body>
 </html>

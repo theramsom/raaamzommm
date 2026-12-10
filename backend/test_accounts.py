@@ -6,6 +6,7 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import HTTPError, URLError
 
 from accounts_server import COOKIE, create_app
 from study_hub import create_local_app
@@ -97,14 +98,122 @@ class AccountsTest(unittest.TestCase):
         self.assertEqual(self.client.post("/api/auth/register", data="password=x").status_code, 415)
         for url in ("/backend/.env", "/backend/data/accounts.sqlite3", "/.git/config", "/assets/../backend/.env"):
             self.assertEqual(self.client.get(url).status_code, 404)
-        for url in ("/", "/app.js", "/css.css", "/assets/vox-mascota-transparente.png"):
+        for url in ("/", "/app.js", "/css.css", "/assets/VCCI%20AI.svg"):
             with self.client.get(url) as response:
                 self.assertEqual(response.status_code, 404)
         interface = Client(create_local_app(self.path))
-        for url in ("/", "/app.js", "/css.css", "/practice.js", "/assets/vox-mascota-transparente.png"):
+        for url in ("/", "/app.js", "/css.css", "/practice.js", "/classroom.js", "/study-ai.js",
+                    "/assets/VCCI%20AI.svg"):
             with interface.get(url) as response:
                 self.assertEqual(response.status_code, 200)
         self.assertEqual(interface.get("/backend/data/accounts.sqlite3").status_code, 404)
+
+    def test_class_assignment_is_visible_only_to_members_and_its_teacher(self):
+        teacher = self.app.test_client()
+        for client, payload in (
+            (teacher, {**self.payload, "name": "Profesor", "email": "profesor@example.test", "accountType": "teacher"}),
+            (self.client, self.payload),
+        ):
+            self.assertEqual(client.post("/api/auth/register", json=payload).status_code, 201)
+            self.assertEqual(client.post("/api/auth/login", json=payload).status_code, 200)
+        base = "/api/auth/classes"
+        classroom = teacher.post(base, json=dict(name="Ciencia", code="CIENCIA", section="B"))
+        self.assertEqual(classroom.status_code, 201)
+        classroom_id = classroom.json["id"]
+        assignment = teacher.post(f"{base}/{classroom_id}/assignments", json={
+            "title": "El átomo", "questions": [{"prompt": "¿Cuánto es 1 + 2?", "answer": "3"}]
+        })
+        self.assertEqual(assignment.status_code, 201)
+        submit = f"{base}/assignments/{assignment.json['id']}/submit"
+        self.assertEqual(self.client.get(f"{base}/assignments").json["assignments"], [])
+        self.assertEqual(self.client.post(submit, json={"answers": ["3"]}).status_code, 404)
+        self.assertEqual(self.client.post(f"{base}/join", json={"code": "ciencia"}).status_code, 200)
+        self.assertEqual(self.client.post(f"{base}/join", json={"code": "ciencia"}).status_code, 200)
+        student_assignment, = self.client.get(f"{base}/assignments").json["assignments"]
+        self.assertEqual(student_assignment["questions"], ["¿Cuánto es 1 + 2?"])
+        self.assertIsNone(student_assignment["corrections"])
+        self.assertTrue(self.client.post(submit, json={"answers": ["3,0"]}).json["corrections"][0]["correct"])
+        self.assertTrue(self.client.post(submit, json={"answers": ["4"]}).json["corrections"][0]["correct"])
+        self.assertEqual(teacher.get(base).json["classes"][0]["students"], ["Alumno"])
+        report, = teacher.get(f"{base}/assignments").json["assignments"]
+        self.assertEqual(report["questions"][0]["correct"], 1)
+        self.assertEqual(len(report["submissions"]), 1)
+        self.assertEqual(self.client.delete(f"{base}/{classroom_id}", json={}).status_code, 200)
+        self.assertEqual(self.client.get(f"{base}/assignments").json["assignments"], [])
+        self.assertEqual(teacher.get(base).json["classes"][0]["studentCount"], 0)
+
+    def test_ai_chat_and_authenticated_teacher_review_with_two_files(self):
+        self.register()
+        self.login()
+        teacher = self.app.test_client()
+        payload = {**self.payload, "email": "docente@example.test", "accountType": "teacher"}
+        self.assertEqual(teacher.post("/api/auth/register", json=payload).status_code, 201)
+        self.assertEqual(teacher.post("/api/auth/login", json=payload).status_code, 200)
+        chat = "/api/auth/ai/chat"
+        review = "/api/auth/ai/review"
+        self.assertEqual(self.app.test_client().post(chat, json={}).status_code, 401)
+        self.assertEqual(self.client.post(review, data={"mode": "evaluar"},
+                                         content_type="multipart/form-data").status_code, 403)
+        answer = ([{"text": "Respuesta de prueba", "citations": []}], False)
+        with patch("study_ai.setting", side_effect=lambda name, default="": "key-for-test" if name.endswith("KEY") else default):
+            with patch("study_ai.generate_response", return_value=answer) as provider:
+                response = self.client.post(chat, json={"mode": "investigar", "message": "¿Qué es un átomo?"})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json["parts"], answer[0])
+                self.assertTrue(provider.call_args.args[-1])
+                response = teacher.post(review, data={
+                    "mode": "evaluar", "message": "Revisa el ejercicio usando la rúbrica.",
+                    "files": [(BytesIO(b"ejercicio"), "examen.txt"), (BytesIO(b"criterio"), "rubrica.txt")]
+                }, content_type="multipart/form-data")
+                self.assertEqual(response.status_code, 200)
+                content = provider.call_args.args[3][0]["content"]
+                self.assertEqual([part["filename"] for part in content[1:]], ["examen.txt", "rubrica.txt"])
+                self.assertEqual(teacher.post(review, data={
+                    "mode": "evaluar", "message": "Revisa", "files": (BytesIO(b"x"), "archivo.exe")
+                }, content_type="multipart/form-data").status_code, 400)
+
+    def test_ai_introduces_itself_when_provider_is_not_configured(self):
+        self.register()
+        self.login()
+        chat = "/api/auth/ai/chat"
+        with patch("study_ai.setting", return_value=""), patch("study_ai.generate_response") as provider:
+            greeting = self.client.post(chat, json={"mode": "explicar", "message": "Hola, ¿cómo te llamas?"})
+            self.assertEqual(greeting.status_code, 200)
+            self.assertIn("Me llamo VCCI AI", greeting.json["parts"][0]["text"])
+            question = self.client.post(chat, json={"mode": "explicar", "message": "Hola, ¿qué es un átomo?"})
+            self.assertEqual(question.status_code, 503)
+            provider.assert_not_called()
+
+    def test_ai_daily_limit_resets_at_midnight_in_lima_and_only_counts_answers(self):
+        self.payload["accountType"] = "teacher"
+        self.register()
+        self.login()
+        chat = "/api/auth/ai/chat"
+        review = "/api/auth/ai/review"
+        query = {"mode": "verificar", "message": "¿Oles lleva tilde?"}
+        lima_offset = 5 * 3600
+        midnight = ((int(time.time()) - lima_offset) // 86400 + 1) * 86400 + lima_offset
+        answer = ([{"text": "Respuesta de prueba", "citations": []}], False)
+        with (patch("study_ai.setting", side_effect=lambda name, default="": "test-key" if name.endswith("KEY") else default),
+              patch("study_ai.generate_response", return_value=answer) as provider,
+              patch("study_ai.time.time", return_value=midnight - 1) as clock):
+            for failure, status in ((HTTPError("", 401, "", {}, None), 503),
+                                    (HTTPError("", 429, "", {}, None), 503), (URLError("test"), 502)):
+                provider.side_effect = failure
+                response = self.client.post(chat, json=query)
+                self.assertEqual(response.status_code, status)
+                self.assertIn("no se descontó", response.json["error"])
+            provider.side_effect = None
+            for _ in range(29):
+                self.assertEqual(self.client.post(chat, json=query).status_code, 200)
+            self.assertEqual(self.client.post(review, data={"mode": "comparar", "message": "Compara los ejemplos."},
+                                             content_type="multipart/form-data").status_code, 200)
+            response = self.client.post(chat, json=query)
+            self.assertEqual(response.status_code, 429)
+            self.assertIn("Alcanzaste el máximo de 30 preguntas", response.json["error"])
+            self.assertEqual(provider.call_count, 33)
+            clock.return_value = midnight
+            self.assertEqual(self.client.post(chat, json=query).status_code, 200)
 
     def test_activity_counts_once_and_splits_at_local_midnight(self):
         self.register()

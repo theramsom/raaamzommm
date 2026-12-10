@@ -1,0 +1,68 @@
+CÓMO CONECTAR OPENAI A VCCI AI EN STUDY HUB
+
+1. Crea una clave de API
+
+   Abre https://platform.openai.com/api-keys e inicia sesión.
+   Elige el proyecto que quieras usar para Study Hub y pulsa
+   «Create new secret key». Puedes nombrar la clave «Study Hub local».
+   Copia la clave completa al crearla. OpenAI solo la muestra completa
+   en ese momento.
+
+   Revisa el saldo o la facturación de la cuenta de API en
+   https://platform.openai.com/settings/organization/billing/overview.
+   La facturación de la API es independiente de la de ChatGPT.
+
+2. Guarda la clave en tu equipo
+
+   En el explorador de archivos de VS Code, abre backend/.env.
+   Busca la línea que empieza por OPENAI_API_KEY= y reemplaza solo
+   el valor que viene después del signo igual. La línea debe quedar
+   con esta forma, usando tu clave real en vez del texto de ejemplo.
+
+       OPENAI_API_KEY=PEGA_AQUI_TU_CLAVE
+
+   Guarda con Ctrl+S. El archivo backend/.env está excluido de Git.
+   Guarda la clave únicamente en esa configuración local. Evita
+   compartirla por chat o capturas, pegarla en study-ai.js o subirla
+   a GitHub. Si una clave se expone, revócala desde la plataforma y
+   genera otra.
+
+3. Prueba VCCI AI
+
+   Si Study Hub sigue abierto, vuelve al asistente y envía una nueva
+   pregunta. Python lee backend/.env al enviar cada consulta.
+
+   Si Study Hub está cerrado, abre PowerShell en la carpeta del
+   proyecto y ejecuta este comando.
+
+       .\.venv\Scripts\python.exe study_hub.py
+
+   En VCCI AI, elige «Verificar una respuesta» y pregunta
+   «¿La palabra “hola” lleva tilde? Explica la regla».
+   Un saludo se puede responder localmente, así que usa la pregunta
+   de verificación para comprobar la conexión con OpenAI.
+
+4. Si el aviso sigue apareciendo
+
+   Si OpenAI rechaza la clave, comprueba que copiaste el valor completo
+   y que la clave sigue activa en el proyecto. Si ya habías configurado
+   OPENAI_API_KEY como variable de entorno en Windows, ese valor tiene
+   prioridad sobre backend/.env. Actualízalo o elimínalo y vuelve a
+   iniciar Study Hub desde una terminal nueva.
+
+   Si el aviso menciona cuota o facturación, revisa el saldo y el
+   proyecto en la plataforma de API.
+
+   Cuando termines, puedes decirle a Codex «Ya guardé la clave».
+   Codex puede probar una consulta y decirte si OpenAI la aceptó sin
+   que copies la clave en el chat.
+
+Referencias oficiales de OpenAI
+   Inicio rápido de la API
+   https://developers.openai.com/api/docs/quickstart
+   Cómo administrar claves de un proyecto
+   https://help.openai.com/en/articles/9186755-managing-projects-in-the-api-platform
+   Seguridad de las claves
+   https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety
+   Facturación de ChatGPT y de la API
+   https://help.openai.com/en/articles/8156167-invoice-dates-for-chatgpt-and-api-billing

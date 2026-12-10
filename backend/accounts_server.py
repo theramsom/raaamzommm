@@ -14,8 +14,12 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
 
 if __package__:
+    from .classroom import add_classroom_routes
+    from .study_ai import add_ai_routes
     from .study_data import add_study_routes
 else:
+    from classroom import add_classroom_routes
+    from study_ai import add_ai_routes
     from study_data import add_study_routes
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -104,12 +108,18 @@ def create_app(database=None):
             origin = request.headers.get("Origin")
             if origin and urlsplit(origin).netloc != request.host:
                 return fail("Abre Study Hub desde la dirección de su servidor.", 403)
-            uploading = request.path == "/api/auth/practice/files" and request.method == "POST"
+            uploading = request.method == "POST" and request.path in (
+                "/api/auth/practice/files", "/api/auth/ai/review")
             if uploading and request.mimetype != "multipart/form-data":
                 return fail("Selecciona un archivo para adjuntar.", 415)
             if not uploading and not request.is_json:
                 return fail("Se requiere una solicitud JSON.", 415)
-            if not uploading and request.content_length is not None and request.content_length > 16 * 1024:
+            limit = 16 * 1024
+            if request.path == "/api/auth/ai/chat":
+                limit = 128 * 1024
+            elif request.path.startswith("/api/auth/classes/") and request.path.endswith("/assignments"):
+                limit = 32 * 1024
+            if not uploading and request.content_length is not None and request.content_length > limit:
                 return fail("La solicitud es demasiado grande.", 413)
         if request.path in ("/api/auth/register", "/api/auth/login") and request.method == "POST":
             now = int(time.time())
@@ -225,6 +235,8 @@ def create_app(database=None):
         return response
 
     add_study_routes(app, db, current_user, body, fail)
+    add_classroom_routes(app, db, current_user, body, fail)
+    add_ai_routes(app, db, current_user, body, fail)
 
     return app
 

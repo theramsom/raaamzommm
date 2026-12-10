@@ -14,12 +14,6 @@ const DAYS = [
     "Domingo"
 ];
 
-const CLASS_API_URL =
-    document
-        .querySelector('meta[name="study-hub-api"]')
-        ?.content
-        .replace(/\/+$/, "") || "";
-
 
 /* =========================
    ESTADO
@@ -35,9 +29,8 @@ let currentAccount =
 
 // La identidad activa siempre se confirma con el servidor, no con el caché local.
 let verifiedAccountId = null;
-let classesRenderVersion = 0;
 
-async function authRequest(endpoint, method = "GET", body, keepalive = false){
+async function authRequest(endpoint, method = "GET", body, keepalive = false, timeout = 15000){
     if(location.protocol === "file:"){
         throw new Error("Abre Study Hub desde la terminal con study_hub.py.");
     }
@@ -50,10 +43,11 @@ async function authRequest(endpoint, method = "GET", body, keepalive = false){
             headers:method === "GET" || multipart ? {} : {"Content-Type":"application/json"},
             body:method === "GET" ? undefined : multipart ? body : JSON.stringify(body || {}),
             keepalive,
-            signal:AbortSignal.timeout(15000)
+            signal:AbortSignal.timeout(timeout)
         });
     }catch(error){
-        throw new Error("No se pudo conectar con el servidor de cuentas. Comprueba que esté encendido.");
+        if(error.name === "TimeoutError") throw new Error("La solicitud tardó demasiado. Puedes intentarlo de nuevo.");
+        throw new Error("No se pudo conectar con Study Hub. Comprueba que esté encendido.");
     }
     const data = await response.json().catch(() => null);
     if(!response.ok || data === null){
@@ -565,6 +559,8 @@ function enterApp(){
 function showLanding(){
 
     resetLearningSession();
+    resetClassroom();
+    resetStudyAi();
     document.getElementById("app").classList.remove("active");
     document.getElementById("access").hidden = true;
     document.getElementById("teacherPortal").hidden = true;
@@ -596,6 +592,7 @@ function showTeacherPage(page){
     heading.textContent = selectedButton.lastChild.textContent.trim();
     heading.focus();
     window.scrollTo(0, 0);
+    if(page === "progress" || page === "assignments" || page === "students") renderClasses();
 }
 
 function showAccountServiceStatus(message){
@@ -872,8 +869,8 @@ function showPage(
         ],
 
         ai:[
-            "Asistente IA",
-            "Tu espacio de ayuda."
+            "Asistente de estudio",
+            "Resuelve tus dudas con VCCI AI."
         ],
 
         classes:[
@@ -927,6 +924,7 @@ function showPage(
     if(page === "practice" && trackingAccount){
         openPractice();
     }
+    if(page === "classes") renderClasses();
 
 }
 
@@ -2680,6 +2678,8 @@ async function selectAccount(id){
     verifiedAccountId = null;
     currentAccount = null;
     resetLearningSession();
+    resetClassroom();
+    resetStudyAi();
     localStorage.removeItem("studyCurrentAccount");
     document.getElementById("loginEmail").value = account.email;
     showAccessMode("login");
@@ -2734,649 +2734,10 @@ function accountTypeName(accountType){
 
 
 function renderStudyUser(){
-
-    const user =
-        getCurrentStudyUser();
-
-    const canCreateClass =
-        user?.role === "teacher";
-
-    document.getElementById("createClassButton").disabled =
-        !canCreateClass;
-
-    document.getElementById("studentPanel").style.display =
-        user && !canCreateClass ? "block" : "none";
-
-}
-
-
-function getCurrentStudyUser(){
-
-    const activeAccount =
-        accounts.find(
-            account =>
-                String(account.id) ===
-                String(currentAccount)
-        );
-
-    if(!activeAccount || verifiedAccountId !== String(activeAccount.id)){
-        return null;
-    }
-
-    const legacyUser =
-        studyUsers.find(
-            user =>
-                String(user.accountId) === String(activeAccount.id) ||
-                String(user.email || "").trim().toLowerCase() ===
-                    String(activeAccount.email).trim().toLowerCase()
-        );
-
-    [
-        "classOwnerToken",
-        "classStudentToken",
-        "legacyClassIds"
-    ].forEach(key => {
-        if(
-            activeAccount[key] === undefined &&
-            legacyUser?.[key] !== undefined
-        ){
-            activeAccount[key] = legacyUser[key];
-        }
-    });
-
-    return Object.assign(
-        activeAccount,
-        {
-            role:
-                activeAccount.accountType === "teacher"
-                    ? "teacher"
-                    : activeAccount.accountType === "student"
-                        ? "student"
-                        : "personal"
-        }
-    );
-
-}
-
-
-/* =========================
-   CLASES
-========================= */
-
-async function classApiRequest(endpoint, options = {}){
-
-    const response =
-        await fetch(
-            `${CLASS_API_URL}/api/classes${endpoint}`,
-            {
-                method:options.method || "GET",
-                headers:{
-                    "Content-Type":"application/json",
-                    ...(options.headers || {})
-                },
-                body:options.body
-                    ? JSON.stringify(options.body)
-                    : undefined
-            }
-        );
-
-    const result =
-        await response.json();
-
-    if(!response.ok){
-        throw new Error(
-            result.error || "El servidor rechazó la solicitud."
-        );
-    }
-
-    return result;
-
-}
-
-
-function persistStudyUser(){
-
-    writeJSON(
-        "studyAccounts",
-        accounts
-    );
-
-}
-
-
-function ensureStudentToken(user){
-
-    if(!user.classStudentToken){
-
-        if(!crypto.randomUUID){
-            throw new Error(
-                "Este navegador no permite generar un identificador seguro. Abre Study Hub desde localhost o una dirección HTTPS."
-            );
-        }
-
-        user.classStudentToken =
-            crypto.randomUUID();
-
-        persistStudyUser();
-
-    }
-
-    return user.classStudentToken;
-
-}
-
-
-async function publishLegacyTeacherClasses(user){
-
-    const errors = [];
-    const legacyClassIds =
-        Array.isArray(user.legacyClassIds)
-            ? user.legacyClassIds
-            : [];
-
-    const legacyClasses =
-        readJSON("studyClasses", []).filter(
-            item =>
-                item.teacherEmail === user.email &&
-                !legacyClassIds.includes(item.id)
-        );
-
-    for(const legacyClass of legacyClasses){
-
-        try{
-
-            const result =
-                await classApiRequest(
-                    "",
-                    {
-                        method:"POST",
-                        body:{
-                            name:legacyClass.name,
-                            code:legacyClass.code,
-                            ownerToken:user.classOwnerToken || ""
-                        }
-                    }
-                );
-
-            user.classOwnerToken =
-                result.ownerToken;
-
-            if(!Array.isArray(user.legacyClassIds)){
-                user.legacyClassIds = [];
-            }
-
-            user.legacyClassIds.push(
-                legacyClass.id
-            );
-
-            persistStudyUser();
-
-        }catch(error){
-
-            errors.push(
-                `${legacyClass.name}: ${error.message}`
-            );
-
-        }
-
-    }
-
-    return errors;
-
-}
-
-
-function openClassModal(){
-
-    const user =
-        getCurrentStudyUser();
-
-    if(
-        !user ||
-        user.role !== "teacher"
-    ){
-
-        toast(
-            "Debes entrar como profesor."
-        );
-
-        return;
-
-    }
-
-    if(document.getElementById("teacher-page-classes").hidden){
-        showTeacherPage("classes");
-    }
-
-    document
-        .getElementById("classModal")
-        .classList.add("open");
-    document.getElementById("className").focus();
-
-}
-
-
-function closeClassModal(){
-
-    document
-        .getElementById("classModal")
-        .classList.remove("open");
-
-}
-
-
-async function createClass(){
-
-    const user =
-        getCurrentStudyUser();
-
-    if(
-        !user ||
-        user.role !== "teacher"
-    ){
-
-        toast(
-            "Debes entrar como profesor."
-        );
-
-        return;
-
-    }
-
-    const name =
-        document
-            .getElementById("className")
-            .value
-            .trim();
-
-    const code =
-        document
-            .getElementById("classCode")
-            .value
-            .trim()
-            .toUpperCase();
-
-    if(!name){
-
-        toast(
-            "Escribe el nombre de la clase."
-        );
-
-        return;
-
-    }
-
-    try{
-
-        const result =
-            await classApiRequest(
-                "",
-                {
-                    method:"POST",
-                    body:{
-                        name,
-                        code,
-                        ownerToken:user.classOwnerToken || ""
-                    }
-                }
-            );
-
-        user.classOwnerToken =
-            result.ownerToken;
-
-        persistStudyUser();
-
-        document.getElementById(
-            "className"
-        ).value = "";
-
-        document.getElementById(
-            "classCode"
-        ).value = "";
-
-        closeClassModal();
-
-        await renderClasses();
-
-        toast(
-            `Clase creada. Comparte el código ${result.code}.`
-        );
-
-    }catch(error){
-
-        console.error("No se pudo crear la clase:", error);
-
-        toast(
-            error.message
-        );
-
-    }
-
-}
-
-
-function renderTeacherOverview(classes, message = ""){
-    document.getElementById("teacherClassCount").textContent = classes?.length ?? "—";
-    document.getElementById("teacherEnrollmentCount").textContent =
-        classes?.reduce((total, item) => total + item.studentCount, 0) ?? "—";
-    document.getElementById("teacherOverviewStatus").textContent = message;
-    document.getElementById("teacherEnrollments").innerHTML = classes?.length
-        ? classes.map(item => `
-            <div class="class-item">
-                <div>
-                    <strong>${escapeHTML(item.name)}</strong>
-                    <span>${item.studentCount} ${item.studentCount === 1 ? "inscripción" : "inscripciones"}</span>
-                </div>
-            </div>
-        `).join("")
-        : `<div class="empty">${escapeHTML(message || "Crea una clase para consultar sus inscripciones aquí.")}</div>`;
-}
-
-async function renderClasses(){
-
-    const teacherBox =
-        document.getElementById(
-            "teacherClasses"
-        );
-
-    const studentBox =
-        document.getElementById(
-            "studentClasses"
-        );
-
-    if(!teacherBox || !studentBox){
-        return;
-    }
-
-    const renderVersion = ++classesRenderVersion;
-    const user =
-        getCurrentStudyUser();
-
-    if(!user){
-
-        teacherBox.innerHTML = "";
-        studentBox.innerHTML = "";
-
-        return;
-
-    }
-
-    const stillCurrent = () =>
-        renderVersion === classesRenderVersion && currentAccount === String(user.id);
-
-    teacherBox.innerHTML = "";
-    studentBox.innerHTML = "";
-
-    try{
-
-        if(user.role === "teacher"){
-            const loading = "Cargando tus clases…";
-            teacherBox.innerHTML = `<div class="empty">${loading}</div>`;
-            renderTeacherOverview(null, loading);
-
-            const migrationErrors =
-                await publishLegacyTeacherClasses(user);
-
-            if(!stillCurrent()) return;
-
-            const result =
-                user.classOwnerToken
-                    ? await classApiRequest(
-                        `/teacher/${encodeURIComponent(user.classOwnerToken)}`
-                    )
-                    : {classes:[]};
-
-            if(!stillCurrent()){
-                return;
-            }
-
-            const classList =
-                result.classes.length
-                    ? result.classes.map(
-                        item => `
-                            <div class="class-item">
-                                <div>
-                                    <strong>${escapeHTML(item.name)}</strong>
-                                    <span>
-                                        Código:
-                                        <b>${escapeHTML(item.code)}</b>
-                                        · ${item.studentCount} estudiante(s)
-                                    </span>
-                                </div>
-                                <button
-                                    class="secondary"
-                                    onclick="deleteClass('${escapeHTML(item.id)}')">
-                                    Eliminar
-                                </button>
-                            </div>
-                        `
-                    ).join("")
-                    : `<div class="empty">Todavía no has creado ninguna clase.</div>`;
-
-            const migrationMessage =
-                migrationErrors.length
-                    ? `<div class="empty">No se pudieron compartir algunas clases anteriores: ${migrationErrors.map(escapeHTML).join("; ")}. Si el código ya existe, crea una clase con otro código para compartirla.</div>`
-                    : "";
-
-            teacherBox.innerHTML =
-                migrationMessage + classList;
-            renderTeacherOverview(result.classes);
-
-        }
-
-        if(user.role === "student"){
-
-            const result =
-                user.classStudentToken
-                    ? await classApiRequest(
-                        `/student/${encodeURIComponent(user.classStudentToken)}`
-                    )
-                    : {classes:[]};
-
-            if(!stillCurrent()){
-                return;
-            }
-
-            studentBox.innerHTML =
-                result.classes.length
-                    ? result.classes.map(
-                        item => `
-                            <div class="class-item">
-                                <div>
-                                    <strong>${escapeHTML(item.name)}</strong>
-                                    <span>Código: ${escapeHTML(item.code)}</span>
-                                </div>
-                                <button
-                                    class="secondary"
-                                    onclick="leaveClass('${escapeHTML(item.id)}')">
-                                    Salir
-                                </button>
-                            </div>
-                        `
-                    ).join("")
-                    : `<div class="empty">Todavía no estás unido a ninguna clase.</div>`;
-
-        }
-
-        if(user.role === "personal"){
-            studentBox.innerHTML =
-                `<div class="empty">Las clases estarán disponibles próximamente para las cuentas personales.</div>`;
-        }
-
-    }catch(error){
-
-        if(!stillCurrent()) return;
-        console.error("No se pudieron cargar las clases:", error);
-
-        const message =
-            `<div class="empty">No se pudieron cargar las clases: ${escapeHTML(error.message)}. Comprueba que el backend esté iniciado y configurado.</div>`;
-
-        if(user.role === "teacher"){
-            teacherBox.innerHTML = message;
-            renderTeacherOverview(null, "No se pudieron cargar tus clases.");
-        }
-
-        if(user.role === "student"){
-            studentBox.innerHTML = message;
-        }
-
-        if(user.role === "personal"){
-            studentBox.innerHTML = message;
-        }
-
-    }
-
-}
-
-
-async function joinClass(){
-
-    const user =
-        getCurrentStudyUser();
-
-    if(
-        !user ||
-        user.role !== "student"
-    ){
-
-        toast(
-            "Debes entrar como estudiante."
-        );
-
-        return;
-
-    }
-
-    const code =
-        prompt(
-            "Escribe el código de la clase:"
-        );
-
-    if(code === null){
-        return;
-    }
-
-    try{
-
-        const studentToken =
-            ensureStudentToken(user);
-
-        const result =
-            await classApiRequest(
-                "/join",
-                {
-                    method:"POST",
-                    body:{
-                        code:code.trim().toUpperCase(),
-                        studentToken
-                    }
-                }
-            );
-
-        await renderClasses();
-
-        toast(
-            `Te has unido a ${result.class.name}.`
-        );
-
-    }catch(error){
-
-        console.error("No se pudo unir a la clase:", error);
-
-        toast(
-            error.message
-        );
-
-    }
-
-}
-
-
-async function leaveClass(id){
-
-    const user =
-        getCurrentStudyUser();
-
-    if(!user || !user.classStudentToken){
-        return;
-    }
-
-    try{
-
-        await classApiRequest(
-            `/${encodeURIComponent(id)}/leave`,
-            {
-                method:"POST",
-                body:{
-                    studentToken:user.classStudentToken
-                }
-            }
-        );
-
-        await renderClasses();
-
-        toast(
-            "Has salido de la clase."
-        );
-
-    }catch(error){
-
-        console.error("No se pudo salir de la clase:", error);
-
-        toast(
-            error.message
-        );
-
-    }
-
-}
-
-
-async function deleteClass(id){
-
-    const user =
-        getCurrentStudyUser();
-
-    if(!user || !user.classOwnerToken){
-        return;
-    }
-
-    if(
-        !confirm(
-            "¿Seguro que quieres eliminar esta clase para todos sus estudiantes?"
-        )
-    ){
-        return;
-    }
-
-    try{
-
-        await classApiRequest(
-            `/${encodeURIComponent(id)}`,
-            {
-                method:"DELETE",
-                headers:{
-                    "X-Class-Owner-Token":user.classOwnerToken
-                }
-            }
-        );
-
-        await renderClasses();
-
-        toast(
-            "Clase eliminada."
-        );
-
-    }catch(error){
-
-        console.error("No se pudo eliminar la clase:", error);
-
-        toast(
-            error.message
-        );
-
-    }
-
+    const account = accounts.find(item => String(item.id) === verifiedAccountId);
+    const student = account?.accountType === "student";
+    document.getElementById("studentPanel").hidden = !student;
+    document.getElementById("studentClassGuide").hidden = !student;
 }
 
 

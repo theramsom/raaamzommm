@@ -10,7 +10,7 @@ from waitress import serve
 from backend.accounts_server import create_app
 
 ROOT = Path(__file__).resolve().parent
-INTERFACE_FILES = {"index.html", "app.js", "practice.js", "css.css"}
+INTERFACE_FILES = {"index.html", "app.js", "practice.js", "classroom.js", "study-ai.js", "css.css"}
 
 
 def create_local_app(database=None):
