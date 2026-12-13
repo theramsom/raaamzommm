@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Study Hub</title>
 
+<link rel="icon" href="assets/study-hub.svg" type="image/svg+xml">
 <link rel="stylesheet" href="css.css">
 </head>
 
@@ -32,7 +33,10 @@
 
     <div class="landing-content">
         <div class="cover">
-            <small>TU ESPACIO DE ESTUDIO</small>
+            <div class="landing-brand">
+                <img class="study-hub-icon" src="assets/study-hub.svg" alt="" width="52" height="52">
+                <small>TU ESPACIO DE ESTUDIO</small>
+            </div>
             <h1>Study Hub</h1>
             <p class="landing-description">Tus tareas, tu estudio y tu progreso en un solo lugar.</p>
             <button class="enter" onclick="enterApp()">Ingresar</button>
@@ -53,7 +57,10 @@
             ← Volver al inicio
         </button>
 
-        <small>STUDY PLATFORM</small>
+        <div class="access-brand">
+            <img class="study-hub-icon" src="assets/study-hub.svg" alt="" width="36" height="36">
+            <span>Study Hub</span>
+        </div>
         <h1 id="accessTitle">Crear cuenta</h1>
         <p id="accessDescription" class="muted">
             Regístrate para empezar a usar Study Hub.
@@ -171,8 +178,11 @@
 <section id="teacherPortal" class="teacher-portal" aria-label="Panel del profesor" hidden>
     <aside class="teacher-sidebar">
         <div class="logo">
-            <h2>Study Hub</h2>
-            <span>PROFESOR</span>
+            <img class="study-hub-icon" src="assets/study-hub.svg" alt="" width="42" height="42">
+            <div>
+                <h2>Study Hub</h2>
+                <span>PROFESOR</span>
+            </div>
         </div>
         <nav class="teacher-nav" aria-label="Menú del profesor">
             <button type="button" data-teacher-page="home" onclick="showTeacherPage('home')"><span aria-hidden="true">⌂</span> Inicio</button>
@@ -191,6 +201,7 @@
 
     <main class="teacher-main">
         <header class="teacher-header">
+            <img class="study-hub-icon workspace-icon" src="assets/study-hub.svg" alt="Study Hub" width="36" height="36">
             <h1 id="teacherPageHeading" tabindex="-1">Inicio</h1>
         </header>
 
@@ -311,8 +322,11 @@
     <aside class="sidebar" id="sidebar">
 
         <div class="logo">
-            <h2>Study Hub</h2>
-            <span id="workspaceRole">ESTUDIANTE</span>
+            <img class="study-hub-icon" src="assets/study-hub.svg" alt="" width="42" height="42">
+            <div>
+                <h2>Study Hub</h2>
+                <span id="workspaceRole">ESTUDIANTE</span>
+            </div>
         </div>
 
         <div class="nav-title">
@@ -382,14 +396,17 @@
 
         <div class="top">
 
-            <div>
-                <h1 id="title">
-                    Inicio
-                </h1>
+            <div class="workspace-heading">
+                <img class="study-hub-icon workspace-icon" src="assets/study-hub.svg" alt="Study Hub" width="36" height="36">
+                <div>
+                    <h1 id="title">
+                        Inicio
+                    </h1>
 
-                <p id="description">
-                    Tu centro de estudio.
-                </p>
+                    <p id="description">
+                        Tu centro de estudio.
+                    </p>
+                </div>
             </div>
 
             <button class="secondary" onclick="toggleMenu()">
@@ -1332,6 +1349,31 @@
 
 
 <div class="toast" id="toast"></div>
+
+<dialog class="class-chat" id="classChat" aria-labelledby="classChatTitle">
+    <div class="class-chat-panel">
+        <header class="modal-head">
+            <h2 id="classChatTitle">Chat de clase</h2>
+            <form method="dialog">
+                <button class="close" type="submit" aria-label="Cerrar chat">×</button>
+            </form>
+        </header>
+        <button class="secondary" id="classChatOlder" type="button" hidden>Ver mensajes anteriores</button>
+        <p id="classChatStatus" role="status"></p>
+        <div class="class-chat-feed" id="classChatFeed" tabindex="0" role="log" aria-label="Historial del chat">
+            <p class="muted" id="classChatEmpty" hidden>Aún no hay mensajes en esta clase.</p>
+            <ol id="classChatMessages"></ol>
+        </div>
+        <form class="study-form class-chat-form" id="classChatForm">
+            <label class="study-answer">
+                <span>Mensaje para la clase</span>
+                <textarea name="message" maxlength="1000" rows="2" required></textarea>
+            </label>
+            <button class="primary" type="submit">Enviar</button>
+            <p id="classChatSendStatus" role="status"></p>
+        </form>
+    </div>
+</dialog>
 
 
 <script src="app.js"></script>

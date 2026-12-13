@@ -1,5 +1,6 @@
 const classroomSections = ["General", "A", "B", "C", "D"];
 let classroomLoad = 0;
+let classChat = null;
 
 function openClassModal(){
     if(!verifiedAccountId) return;
@@ -44,7 +45,10 @@ function renderTeacherClasses(classes){
         <div class="class-item">
             <div><strong>${escapeHTML(item.name)}</strong>
             <span>${item.section === "General" ? "General" : "Sección " + item.section} · Código <b>${escapeHTML(item.code)}</b></span></div>
-            <button class="secondary" type="button" data-remove-class="${item.id}">Eliminar</button>
+            <div class="study-actions">
+                <button class="secondary" type="button" data-class-chat="${item.id}">Abrir chat</button>
+                <button class="secondary" type="button" data-remove-class="${item.id}">Eliminar</button>
+            </div>
         </div>`).join("") || '<p class="empty">Crea tu primera clase para compartir un código.</p>';
     document.getElementById("teacherEnrollments").innerHTML = classes.map(item => `
         <div class="class-item"><div><strong>${escapeHTML(item.name)}</strong>
@@ -68,8 +72,12 @@ function renderTeacherClasses(classes){
 function renderStudentClasses(classes){
     document.getElementById("studentClasses").innerHTML = classes.map(item => `
         <div class="class-item">
-            <div><strong>${escapeHTML(item.name)}</strong><span>Código ${escapeHTML(item.code)}</span></div>
-            <button class="secondary" type="button" data-remove-class="${item.id}">Salir</button>
+            <div><strong>${escapeHTML(item.name)}</strong>
+            <span>${item.section === "General" ? "General" : "Sección " + item.section} · Código ${escapeHTML(item.code)}</span></div>
+            <div class="study-actions">
+                <button class="secondary" type="button" data-class-chat="${item.id}">Abrir chat</button>
+                <button class="secondary" type="button" data-remove-class="${item.id}">Salir</button>
+            </div>
         </div>`).join("") || '<p class="empty">Todavía no perteneces a una clase.</p>';
 }
 
@@ -99,27 +107,42 @@ function renderTeacherResults(assignments){
         </article>`).join("") || '<p class="empty">Publica una práctica para empezar a ver resultados.</p>';
 }
 
-function renderStudentAssignments(assignments){
-    const target = document.getElementById("studentAssignments");
-    const drafts = new Map(Array.from(target.querySelectorAll("form"), form => [
-        form.dataset.assignment, Array.from(form.querySelectorAll("input"), input => input.value)
-    ]));
-    target.innerHTML = assignments.map(item => `
+function studentAssignmentCard(item){
+    return `
         <article class="study-box">
-            <h3>${escapeHTML(item.title)}</h3>
-            <p class="muted">${escapeHTML(item.classroom)} · ${item.corrections ? "Entregada" : "Por resolver"}</p>
+            <h4 tabindex="-1">${escapeHTML(item.title)}</h4>
+            <p class="muted assignment-state">${item.corrections ? "Entregada · Corrección" : "Por resolver"}</p>
             ${item.corrections
                 ? correctionsList(item.corrections)
                 : `<form class="study-form" data-assignment="${item.id}">
                     ${item.questions.map((question, index) => `
                         <label class="study-answer">
                             <span>${index + 1}. ${escapeHTML(question)}</span>
-                            <input required maxlength="300" name="answer">
+                            <input required maxlength="300" name="answer" placeholder="Escribe tu respuesta">
                         </label>`).join("")}
                     <button class="primary" type="submit">Entregar práctica</button>
                     <p role="status"></p>
                 </form>`}
-        </article>`).join("") || '<p class="empty">Las prácticas que publique tu profesor aparecerán aquí.</p>';
+        </article>`;
+}
+
+function renderStudentAssignments(classes, assignments){
+    const target = document.getElementById("studentAssignments");
+    const drafts = new Map(Array.from(target.querySelectorAll("form"), form => [
+        form.dataset.assignment, Array.from(form.querySelectorAll("input"), input => input.value)
+    ]));
+    const byClass = new Map(classes.map(item => [item.id, []]));
+    for(const assignment of assignments){
+        byClass.get(assignment.classroomId)?.push(assignment);
+    }
+    target.innerHTML = classes.map(item => {
+        const practices = byClass.get(item.id);
+        practices.sort((first, second) => Number(Boolean(first.corrections)) - Number(Boolean(second.corrections)));
+        return `<section class="study-stack student-practice-group">
+            <h3>${escapeHTML(item.name)} · ${item.section === "General" ? "General" : "Sección " + item.section}</h3>
+            ${practices.map(studentAssignmentCard).join("") || '<p class="muted">Aún no hay prácticas publicadas.</p>'}
+        </section>`;
+    }).join("") || '<p class="empty">Las prácticas que publique tu profesor aparecerán aquí.</p>';
     for(const form of target.querySelectorAll("form")){
         const answers = drafts.get(form.dataset.assignment);
         if(answers) form.querySelectorAll("input").forEach((input, index) => {
@@ -146,7 +169,7 @@ async function renderClasses(){
         }else{
             document.getElementById("joinClassStatus").textContent = "";
             renderStudentClasses(classes);
-            renderStudentAssignments(assignments);
+            renderStudentAssignments(classes, assignments);
         }
     }catch(error){
         if(account !== verifiedAccountId || load !== classroomLoad) return;
@@ -184,8 +207,152 @@ function resetAssignmentQuestions(){
     addAssignmentQuestion();
 }
 
+function resetClassChat(){
+    if(!classChat) return;
+    const {dialog, timer, messages, form, status, sendStatus} = classChat;
+    classChat = null;
+    clearInterval(timer);
+    if(dialog.open) dialog.close();
+    messages.replaceChildren();
+    form.reset();
+    status.textContent = "";
+    sendStatus.textContent = "";
+    document.getElementById("classChatTitle").textContent = "Chat de clase";
+}
+
+function openClassChat(button){
+    resetClassChat();
+    const dialog = document.getElementById("classChat");
+    const className = button.closest(".class-item").querySelector("strong").textContent;
+    const form = document.getElementById("classChatForm");
+    const chat = {
+        dialog, form,
+        endpoint:`classes/${button.dataset.classChat}/messages`,
+        feed:document.getElementById("classChatFeed"),
+        messages:document.getElementById("classChatMessages"),
+        empty:document.getElementById("classChatEmpty"),
+        older:document.getElementById("classChatOlder"),
+        status:document.getElementById("classChatStatus"),
+        sendStatus:document.getElementById("classChatSendStatus"),
+        input:form.elements.message,
+        send:form.querySelector("button")
+    };
+    classChat = chat;
+    document.getElementById("classChatTitle").textContent = `Chat de ${className}`;
+    chat.input.disabled = false;
+    chat.input.readOnly = false;
+    chat.send.disabled = false;
+    chat.older.hidden = true;
+    chat.older.disabled = false;
+    chat.empty.hidden = true;
+    chat.status.textContent = "Cargando mensajes…";
+    dialog.showModal();
+    chat.timer = setInterval(() => {
+        if(!document.hidden) readClassChat(chat);
+    }, 3000);
+    readClassChat(chat);
+}
+
+function classChatMessage(message){
+    const item = document.createElement("li");
+    item.className = message.mine ? "class-chat-message class-chat-own" : "class-chat-message";
+    const header = document.createElement("div");
+    const author = document.createElement("strong");
+    author.textContent = message.mine ? "Tú" : message.author;
+    if(message.role === "teacher") author.textContent += " · Profesor";
+    const time = document.createElement("time");
+    const date = new Date(message.createdAt * 1000);
+    time.dateTime = date.toISOString();
+    time.textContent = date.toLocaleString("es-PE", {dateStyle:"short", timeStyle:"short"});
+    header.append(author, time);
+    const body = document.createElement("p");
+    body.textContent = message.message;
+    item.append(header, body);
+    return item;
+}
+
+function showClassChatError(chat, status, error){
+    if(classChat !== chat) return;
+    status.textContent = error.message;
+    if(error.status !== 401 && error.status !== 404) return;
+    clearInterval(chat.timer);
+    chat.unavailable = true;
+    chat.messages.replaceChildren();
+    chat.empty.hidden = true;
+    chat.older.hidden = true;
+    chat.input.disabled = true;
+    chat.send.disabled = true;
+}
+
+async function readClassChat(chat, older = false){
+    if(!chat || chat.unavailable) return;
+    const loading = older ? "loadingOlder" : "loading";
+    if(chat[loading] || (older && !chat.firstId)) return;
+    chat[loading] = true;
+    if(older) chat.older.disabled = true;
+    const query = older ? `?before=${chat.firstId}` : chat.lastId ? `?after=${chat.lastId}` : "";
+    try{
+        const {messages, hasMore} = await authRequest(chat.endpoint + query);
+        if(classChat !== chat || chat.unavailable) return;
+        const items = messages.map(classChatMessage);
+        if(older){
+            chat.messages.prepend(...items);
+            if(items.length) chat.feed.scrollTop = 0;
+            chat.firstId = messages[0]?.id ?? chat.firstId;
+        }else{
+            const atBottom = chat.feed.scrollHeight - chat.feed.scrollTop - chat.feed.clientHeight < 48;
+            chat.messages.append(...items);
+            if(atBottom) chat.feed.scrollTop = chat.feed.scrollHeight;
+            chat.firstId ??= messages[0]?.id;
+            chat.lastId = messages.at(-1)?.id ?? chat.lastId;
+        }
+        if(older || !query) chat.older.hidden = !hasMore;
+        chat.empty.hidden = chat.messages.childElementCount > 0;
+        chat.status.textContent = "";
+    }catch(error){
+        showClassChatError(chat, chat.status, error);
+    }finally{
+        chat[loading] = false;
+        if(older && classChat === chat) chat.older.disabled = false;
+    }
+}
+
+async function sendClassChatMessage(event){
+    event.preventDefault();
+    const chat = classChat;
+    if(!chat || chat.send.disabled) return;
+    const message = chat.input.value.trim();
+    if(!message){
+        chat.sendStatus.textContent = "Escribe un mensaje.";
+        chat.input.focus();
+        return;
+    }
+    if(chat.pending?.message !== message){
+        chat.pending = {message, requestId:crypto.randomUUID()};
+    }
+    chat.send.disabled = true;
+    chat.input.readOnly = true;
+    chat.sendStatus.textContent = "";
+    try{
+        await authRequest(chat.endpoint, "POST", chat.pending);
+        if(classChat !== chat || chat.unavailable) return;
+        chat.input.value = "";
+        chat.pending = null;
+        await readClassChat(chat);
+    }catch(error){
+        showClassChatError(chat, chat.sendStatus, error);
+    }finally{
+        if(classChat === chat && !chat.unavailable){
+            chat.send.disabled = false;
+            chat.input.readOnly = false;
+            chat.input.focus();
+        }
+    }
+}
+
 function resetClassroom(){
     classroomLoad++;
+    resetClassChat();
     document.getElementById("assignmentForm").reset();
     document.getElementById("joinClassForm").reset();
     document.getElementById("assignmentStatus").textContent = "";
@@ -198,7 +365,7 @@ function resetClassroom(){
     renderTeacherClasses([]);
     renderTeacherResults([]);
     renderStudentClasses([]);
-    renderStudentAssignments([]);
+    renderStudentAssignments([], []);
 }
 
 async function submitClassroomForm(event, status, action){
@@ -220,6 +387,11 @@ async function submitClassroomForm(event, status, action){
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+    document.getElementById("classChat").addEventListener("close", event => {
+        if(!event.target.open) resetClassChat();
+    });
+    document.getElementById("classChatOlder").addEventListener("click", () => readClassChat(classChat, true));
+    document.getElementById("classChatForm").addEventListener("submit", sendClassChatMessage);
     resetAssignmentQuestions();
     document.getElementById("addAssignmentQuestion").addEventListener("click", () => {
         addAssignmentQuestion()?.querySelector("input").focus();
@@ -270,8 +442,10 @@ document.addEventListener("DOMContentLoaded", () => {
                 const currentForm = document.getElementById("studentAssignments")
                     .querySelector(`[data-assignment="${form.dataset.assignment}"]`);
                 if(currentForm){
-                    currentForm.closest("article").querySelector(".muted").textContent = "Entregada";
+                    const article = currentForm.closest("article");
+                    article.querySelector(".assignment-state").textContent = "Entregada · Corrección";
                     currentForm.outerHTML = correctionsList(result.corrections);
+                    article.querySelector("h4").focus();
                 }
                 toast("Práctica entregada.");
             };
@@ -279,9 +453,14 @@ document.addEventListener("DOMContentLoaded", () => {
     });
     for(const [id, teacher] of [["teacherClasses", true], ["studentClasses", false]]){
         document.getElementById(id).addEventListener("click", async event => {
+            const chatButton = event.target.closest("[data-class-chat]");
+            if(chatButton){
+                openClassChat(chatButton);
+                return;
+            }
             const button = event.target.closest("[data-remove-class]");
             if(!button) return;
-            if(teacher && !confirm("¿Eliminar esta clase, sus prácticas y sus entregas?")) return;
+            if(teacher && !confirm("¿Eliminar esta clase, sus prácticas, entregas y mensajes?")) return;
             button.disabled = true;
             try{
                 await authRequest(`classes/${button.dataset.removeClass}`, "DELETE");

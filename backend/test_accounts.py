@@ -7,6 +7,7 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
+from uuid import uuid4
 
 from accounts_server import COOKIE, create_app
 from study_hub import create_local_app
@@ -130,6 +131,7 @@ class AccountsTest(unittest.TestCase):
         self.assertEqual(self.client.post(f"{base}/join", json={"code": "ciencia"}).status_code, 200)
         self.assertEqual(self.client.post(f"{base}/join", json={"code": "ciencia"}).status_code, 200)
         student_assignment, = self.client.get(f"{base}/assignments").json["assignments"]
+        self.assertEqual(student_assignment["classroomId"], classroom_id)
         self.assertEqual(student_assignment["questions"], ["¿Cuánto es 1 + 2?"])
         self.assertIsNone(student_assignment["corrections"])
         self.assertTrue(self.client.post(submit, json={"answers": ["3,0"]}).json["corrections"][0]["correct"])
@@ -141,6 +143,61 @@ class AccountsTest(unittest.TestCase):
         self.assertEqual(self.client.delete(f"{base}/{classroom_id}", json={}).status_code, 200)
         self.assertEqual(self.client.get(f"{base}/assignments").json["assignments"], [])
         self.assertEqual(teacher.get(base).json["classes"][0]["studentCount"], 0)
+
+    def test_class_chat_is_scoped_to_members_and_persists(self):
+        teacher = self.app.test_client()
+        guest = self.app.test_client()
+        for client, payload in (
+            (teacher, {**self.payload, "name": "Profesor", "email": "docente@example.test", "accountType": "teacher"}),
+            (self.client, self.payload),
+            (guest, {**self.payload, "email": "visitante@example.test", "accountType": "personal"}),
+        ):
+            self.assertEqual(client.post("/api/auth/register", json=payload).status_code, 201)
+            self.assertEqual(client.post("/api/auth/login", json=payload).status_code, 200)
+        base = "/api/auth/classes"
+        first = teacher.post(base, json=dict(name="Matemáticas", code="MAT1")).json
+        second = teacher.post(base, json=dict(name="Ciencia", code="CIEN")).json
+        room = f"{base}/{first['id']}/messages"
+        other_room = f"{base}/{second['id']}/messages"
+        message = dict(message="  Repasen el ejercicio 1.  ", requestId=str(uuid4()))
+        self.assertEqual(self.app.test_client().get(room).status_code, 401)
+        self.assertEqual(self.client.get(room).status_code, 404)
+        self.assertEqual(self.client.post(room, json=message).status_code, 404)
+        self.assertEqual(guest.post(room, json=message).status_code, 404)
+
+        sent = teacher.post(room, json=message)
+        self.assertEqual(sent.status_code, 201)
+        self.assertEqual(teacher.post(room, json=message).json, sent.json)
+        self.assertEqual(self.client.post(f"{base}/join", json={"code": "MAT1"}).status_code, 200)
+        self.assertEqual(self.client.get(other_room).status_code, 404)
+        self.assertEqual(teacher.get(other_room).json["messages"], [])
+        history, = self.client.get(room).json["messages"]
+        self.assertEqual((history["author"], history["role"], history["mine"], history["message"]),
+                         ("Profesor", "teacher", False, "Repasen el ejercicio 1."))
+        self.assertEqual(self.client.post(room, json=dict(message="  ", requestId=str(uuid4()))).status_code, 400)
+        self.assertEqual(self.client.post(room, json=dict(message="x" * 1001, requestId=str(uuid4()))).status_code, 400)
+
+        for number in range(50):
+            self.assertEqual(self.client.post(room, json=dict(
+                message=f"Respuesta {number}", requestId=str(uuid4()))).status_code, 201)
+        restarted = create_app(self.path).test_client()
+        restarted.set_cookie(COOKIE, teacher.get_cookie(COOKIE, path="/api/auth").value, path="/api/auth")
+        latest = restarted.get(room).json
+        self.assertTrue(latest["hasMore"])
+        self.assertEqual(len(latest["messages"]), 50)
+        self.assertEqual(latest["messages"][0]["message"], "Respuesta 0")
+        self.assertEqual(latest["messages"][-1]["message"], "Respuesta 49")
+        older = restarted.get(room, query_string={"before": latest["messages"][0]["id"]}).json
+        self.assertFalse(older["hasMore"])
+        self.assertEqual([item["id"] for item in older["messages"]], [sent.json["id"]])
+        newer = restarted.get(room, query_string={"after": sent.json["id"]}).json
+        self.assertEqual(newer, {**latest, "hasMore": False})
+
+        self.assertEqual(self.client.delete(f"{base}/{first['id']}", json={}).status_code, 200)
+        self.assertEqual(self.client.get(room).status_code, 404)
+        self.assertEqual(teacher.delete(f"{base}/{first['id']}", json={}).status_code, 200)
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM classroom_messages").fetchone()[0], 0)
 
     def test_ai_chat_and_authenticated_teacher_review_with_two_files(self):
         self.register()

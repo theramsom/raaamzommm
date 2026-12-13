@@ -142,11 +142,32 @@ button{
 
 .sidebar{
     width:245px;
-    min-height:100vh;
+    height:100dvh;
+    overflow-y:auto;
     background:var(--dark);
     color:#fff;
     padding:25px 15px;
     flex-shrink:0;
+}
+
+.study-hub-icon{
+    display:block;
+    flex:none;
+    border-radius:20%;
+    box-shadow:0 0 0 1px #ffffff26;
+}
+
+.logo,
+.landing-brand,
+.access-brand,
+.workspace-heading{
+    display:flex;
+    align-items:center;
+    gap:12px;
+}
+
+.workspace-icon{
+    display:none;
 }
 
 .logo{
@@ -1223,6 +1244,14 @@ button{
     }
 }
 
+@media(min-width:701px){
+    .sidebar{
+        position:sticky;
+        top:0;
+        align-self:flex-start;
+    }
+}
+
 /* =========================
    ACABADO VISUAL
 ========================= */
@@ -1798,6 +1827,19 @@ select:focus-visible{
         padding:20px 15px;
     }
 
+    .main > .top{
+        position:sticky;
+        top:0;
+        z-index:5;
+        gap:12px;
+        padding-block:8px;
+        background:var(--light);
+    }
+
+    .workspace-heading .workspace-icon{
+        display:block;
+    }
+
     .top h1{
         font-size:26px;
     }
@@ -1898,10 +1940,11 @@ select:focus-visible{
     font-size:12px;
 }
 
-.access-card > small{
-    color:#999;
-    letter-spacing:3px;
-    font-size:10px;
+.access-brand{
+    gap:10px;
+    color:var(--dark);
+    font-size:15px;
+    font-weight:700;
 }
 
 .access-card > h1{
@@ -2090,6 +2133,7 @@ select:focus-visible{
 
 .teacher-sidebar .logo{
     margin:0 10px;
+    padding:0;
 }
 
 .teacher-nav{
@@ -2310,6 +2354,16 @@ select:focus-visible{
     background:var(--light);
 }
 
+@media(min-width:751px){
+    .teacher-sidebar{
+        position:sticky;
+        top:clamp(12px,2vw,24px);
+        align-self:start;
+        height:calc(100dvh - 2 * clamp(12px,2vw,24px));
+        overflow-y:auto;
+    }
+}
+
 @media(max-width:750px){
     .teacher-portal{
         grid-template-columns:minmax(0,1fr);
@@ -2331,6 +2385,21 @@ select:focus-visible{
 
     .teacher-exit{
         padding-block:6px;
+    }
+
+    .teacher-header{
+        position:sticky;
+        top:0;
+        z-index:5;
+        display:flex;
+        align-items:center;
+        gap:12px;
+        padding-block:8px;
+        background:var(--light);
+    }
+
+    .teacher-header .workspace-icon{
+        display:block;
     }
 
     .teacher-shortcuts{
@@ -2411,6 +2480,8 @@ select:focus-visible{
     #landing .landing-action{font-size:clamp(11px,3.5vw,14px);padding:10px clamp(7px,3vw,14px);}
     .landing-content{grid-template-columns:1fr;gap:26px;}
     #landing .cover{text-align:center;padding:24px 20px;border-radius:24px;}
+    .landing-brand{justify-content:center;}
+    .landing-brand .study-hub-icon{width:40px;height:40px;}
     #landing .cover h1{font-size:clamp(48px,12vw,72px);letter-spacing:-3px;margin:12px 0 22px;}
     #landing .cover .landing-description{margin:0 auto 20px;font-size:16px;line-height:1.6;}
     .vcci-companion{gap:12px;}
@@ -2529,6 +2600,119 @@ select:focus-visible{
 .student-class-guide{
     margin-top:14px;
     justify-items:start;
+}
+
+.student-practice-group{
+    padding-top:14px;
+    border-top:1px solid var(--border);
+}
+
+.assignment-state{
+    margin:4px 0 12px;
+}
+
+.class-chat{
+    width:min(580px,calc(100% - 24px));
+    max-height:calc(100dvh - 24px);
+    margin:auto;
+    padding:0;
+    overflow:auto;
+    border:1px solid var(--border);
+    border-radius:20px;
+    background:var(--white);
+    color:var(--dark);
+    box-shadow:0 16px 48px #0003;
+}
+
+.class-chat::backdrop{
+    background:#0008;
+}
+
+.class-chat-panel{
+    display:flex;
+    flex-direction:column;
+    gap:12px;
+    height:min(620px,calc(100dvh - 26px));
+    padding:clamp(12px,3vw,22px);
+}
+
+.class-chat .modal-head{
+    align-items:flex-start;
+    gap:12px;
+    margin:0;
+    overflow-wrap:anywhere;
+}
+
+#classChatOlder{
+    align-self:center;
+}
+
+#classChatStatus:empty{
+    display:none;
+}
+
+.class-chat-feed{
+    flex:1;
+    min-height:64px;
+    overflow:auto;
+    overflow-anchor:none;
+    padding:12px;
+    border:1px solid var(--border);
+    border-radius:14px;
+    background:var(--light);
+}
+
+.class-chat-feed ol{
+    display:grid;
+    gap:8px;
+    list-style:none;
+}
+
+.class-chat-message{
+    justify-self:start;
+    width:fit-content;
+    max-width:min(90%,440px);
+    padding:9px 12px;
+    border:1px solid var(--border);
+    border-radius:12px;
+    background:var(--white);
+    overflow-wrap:anywhere;
+}
+
+.class-chat-own{
+    justify-self:end;
+    background:var(--accent-soft);
+}
+
+.class-chat-message > div{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:baseline;
+    gap:3px 10px;
+    font-size:12px;
+}
+
+.class-chat-message time{
+    color:#626262;
+}
+
+.class-chat-message p{
+    margin-top:4px;
+    white-space:pre-wrap;
+    line-height:1.45;
+}
+
+.class-chat-form{
+    width:100%;
+    gap:8px;
+}
+
+.class-chat-form button{
+    justify-self:end;
+}
+
+.class-chat-form textarea{
+    max-height:120px;
 }
 
 .teacher-sections li,

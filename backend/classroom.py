@@ -1,4 +1,4 @@
-"""Clases, inscripciones y prácticas compartidas entre cuentas de Study Hub."""
+"""Clases, inscripciones, prácticas y chat compartidos en Study Hub."""
 import json
 import re
 import secrets
@@ -14,6 +14,7 @@ else:
     from study_data import answers_match
 
 SECTIONS = ("General", "A", "B", "C", "D")
+CHAT_PAGE_SIZE = 50
 
 
 def field(value, maximum, label):
@@ -50,6 +51,17 @@ def add_classroom_routes(app, db, current_user, body, fail):
                 answers TEXT NOT NULL,
                 PRIMARY KEY(assignment_id, student_id)
             );
+            CREATE TABLE IF NOT EXISTS classroom_messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                classroom_id TEXT NOT NULL REFERENCES classrooms(id) ON DELETE CASCADE,
+                author_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                request_id TEXT NOT NULL,
+                message TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                UNIQUE(classroom_id, author_id, request_id)
+            );
+            CREATE INDEX IF NOT EXISTS classroom_messages_history
+                ON classroom_messages(classroom_id, id);
         """)
 
     def classroom_record(row):
@@ -58,6 +70,15 @@ def add_classroom_routes(app, db, current_user, body, fail):
     def teacher_owns(user, classroom_id):
         return db().execute("SELECT 1 FROM classrooms WHERE id=? AND teacher_id=?",
                             (classroom_id, user["id"])).fetchone() is not None
+
+    def can_use_chat(user, classroom_id):
+        if user["account_type"] == "teacher":
+            return teacher_owns(user, classroom_id)
+        if user["account_type"] == "student":
+            return db().execute("""
+                SELECT 1 FROM classroom_members WHERE classroom_id=? AND student_id=?
+            """, (classroom_id, user["id"])).fetchone() is not None
+        return False
 
     def grade(questions, answers):
         return [dict(prompt=question["prompt"], answer=answer, expected=question["answer"],
@@ -145,6 +166,64 @@ def add_classroom_routes(app, db, current_user, body, fail):
                                        (classroom_id, user["id"])).rowcount
         return jsonify(ok=True) if changed else fail("La clase no está disponible.", 404)
 
+    @app.route("/api/auth/classes/<uuid:classroom_id>/messages", methods=["GET", "POST"])
+    def class_messages(classroom_id):
+        user = current_user()
+        if user is None:
+            return fail("Inicia sesión para abrir el chat.", 401)
+        classroom_id = str(classroom_id)
+        sending = request.method == "POST"
+        connection = db()
+        with connection:
+            connection.execute("BEGIN IMMEDIATE" if sending else "BEGIN")
+            if not can_use_chat(user, classroom_id):
+                return fail("El chat de esta clase no está disponible.", 404)
+            if sending:
+                data = body()
+                message = field(data.get("message"), 1000, "El mensaje")
+                try:
+                    request_id = str(uuid.UUID(field(data.get("requestId"), 36, "El identificador")))
+                except ValueError:
+                    return fail("El identificador del mensaje no es válido.", 400)
+                connection.execute("""
+                    INSERT INTO classroom_messages (classroom_id, author_id, request_id, message, created_at)
+                    VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT(classroom_id, author_id, request_id) DO NOTHING
+                """, (classroom_id, user["id"], request_id, message, int(time.time())))
+                row = connection.execute("""
+                    SELECT id FROM classroom_messages WHERE classroom_id=? AND author_id=? AND request_id=?
+                """, (classroom_id, user["id"], request_id)).fetchone()
+                return jsonify(id=row["id"]), 201
+
+            if "before" in request.args and "after" in request.args:
+                return fail("Usa una sola posición del historial.", 400)
+            direction = "after" if "after" in request.args else "before"
+            forward = direction == "after"
+            position = ""
+            parameters = [classroom_id]
+            if direction in request.args:
+                cursor = request.args.get(direction, type=int)
+                if cursor is None or not 0 < cursor <= (1 << 63) - 1:
+                    return fail("La posición del historial no es válida.", 400)
+                position = "AND m.id>?" if forward else "AND m.id<?"
+                parameters.append(cursor)
+            parameters.append(CHAT_PAGE_SIZE + 1)
+            order = "ASC" if forward else "DESC"
+            rows = connection.execute(f"""
+                SELECT m.id, m.message, m.created_at, a.name, a.account_type, m.author_id
+                FROM classroom_messages m JOIN accounts a ON a.id=m.author_id
+                WHERE m.classroom_id=? {position}
+                ORDER BY m.id {order} LIMIT ?
+            """, parameters).fetchall()
+            messages = rows[:CHAT_PAGE_SIZE]
+            if not forward:
+                messages.reverse()
+            return jsonify(messages=[
+                dict(id=row["id"], message=row["message"], createdAt=row["created_at"],
+                     author=row["name"], role=row["account_type"], mine=row["author_id"] == user["id"])
+                for row in messages
+            ], hasMore=len(rows) > CHAT_PAGE_SIZE)
+
     @app.post("/api/auth/classes/<uuid:classroom_id>/assignments")
     def assign(classroom_id):
         user = current_user()
@@ -210,6 +289,7 @@ def add_classroom_routes(app, db, current_user, body, fail):
             questions = json.loads(row["questions"])
             corrections = grade(questions, json.loads(row["answers"])) if row["answers"] is not None else None
             results.append(dict(id=row["id"], title=row["title"], classroom=row["classroom"],
+                                classroomId=row["classroom_id"],
                                 questions=[question["prompt"] for question in questions], corrections=corrections))
         return jsonify(assignments=results)
 
