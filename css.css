@@ -2501,6 +2501,66 @@ select:focus-visible{
     .vcci-companion{gap:10px;}
 }
 
+.public-links{
+    display:flex;
+    flex-wrap:wrap;
+    justify-content:center;
+    column-gap:14px;
+    margin-top:8px;
+}
+
+#landing .public-links{justify-content:flex-start;}
+
+@media(max-width:650px){
+    #landing .public-links{justify-content:center;}
+}
+
+.public-links button{
+    min-height:44px;
+    padding:4px 0;
+    border:0;
+    background:transparent;
+    color:#484848;
+    font:inherit;
+    font-size:14px;
+    text-decoration:underline;
+    text-underline-offset:3px;
+    cursor:pointer;
+}
+
+.public-info{
+    width:min(calc(100% - 32px),520px);
+    max-height:calc(100svh - 32px);
+    margin:auto;
+    padding:clamp(20px,5vw,28px);
+    border:1px solid #dedede;
+    border-radius:16px;
+    background:#fff;
+    color:#191919;
+    overflow:auto;
+}
+
+.public-info::backdrop{background:#19191988;}
+.public-info h2{margin:0 0 14px;}
+.public-info p{margin:0 0 14px;line-height:1.6;}
+.public-info form{display:flex;justify-content:flex-end;}
+
+.public-info button{
+    min-height:44px;
+    padding:8px 18px;
+    border:0;
+    border-radius:10px;
+    background:#191919;
+    color:#fff;
+    font:inherit;
+    cursor:pointer;
+}
+
+.public-info button:focus-visible{
+    outline:2px solid #555;
+    outline-offset:3px;
+}
+
 /* Clases compartidas y VCCI AI */
 .study-panel,
 .study-stack,

@@ -40,6 +40,11 @@
             <h1>Study Hub</h1>
             <p class="landing-description">Tus tareas, tu estudio y tu progreso en un solo lugar.</p>
             <button class="enter" onclick="enterApp()">Ingresar</button>
+            <nav class="public-links" aria-label="Información de Study Hub">
+                <button type="button" aria-haspopup="dialog" onclick="document.getElementById('termsInfo').showModal()">Términos de uso</button>
+                <button type="button" aria-haspopup="dialog" onclick="document.getElementById('privacyInfo').showModal()">Privacidad</button>
+                <button type="button" aria-haspopup="dialog" onclick="document.getElementById('accessHelp').showModal()">Ayuda</button>
+            </nav>
         </div>
         <aside class="vcci-companion" aria-label="Un mensaje de VCCI AI">
             <p class="vcci-message">Cada intento cuenta.<br>Hoy puedes llegar más lejos.</p>
@@ -50,6 +55,35 @@
         </aside>
     </div>
 </section>
+
+<dialog class="public-info" id="termsInfo" aria-labelledby="termsInfoTitle">
+    <h2 id="termsInfoTitle">Términos de uso</h2>
+    <p>Study Hub es un proyecto educativo para organizar tareas, practicar y participar en clases compartidas.</p>
+    <p>Usa tu propia cuenta y comparte archivos, mensajes y códigos de clase solo con las personas autorizadas. Respeta a los demás participantes y sus materiales.</p>
+    <p>VCCI AI puede cometer errores. Verifica sus respuestas y revisa cualquier corrección antes de usarla para evaluar un trabajo.</p>
+    <form method="dialog">
+        <button type="submit" autofocus>Cerrar</button>
+    </form>
+</dialog>
+
+<dialog class="public-info" id="privacyInfo" aria-labelledby="privacyInfoTitle">
+    <h2 id="privacyInfoTitle">Privacidad</h2>
+    <p>Las cuentas, clases, prácticas y registros de actividad se guardan en el servicio de Study Hub. El servicio almacena un hash de tu contraseña. Las tareas y la pizarra se guardan en este navegador.</p>
+    <p>Al consultar VCCI AI se envían los mensajes y archivos de la consulta a OpenAI. Retira los nombres y demás datos personales de los trabajos antes de adjuntarlos.</p>
+    <p>En Perfil puedes editar o eliminar tu cuenta. En el panel de estudio también puedes exportar una copia de tus datos del navegador.</p>
+    <form method="dialog">
+        <button type="submit" autofocus>Cerrar</button>
+    </form>
+</dialog>
+
+<dialog class="public-info" id="accessHelp" aria-labelledby="accessHelpTitle">
+    <h2 id="accessHelpTitle">Ayuda para ingresar</h2>
+    <p>Usa el correo y la contraseña con los que te registraste. Si el servicio no responde, comprueba que Study Hub sigue abierto en el equipo que lo ejecuta.</p>
+    <p>Para unirte a una clase, entra con una cuenta de estudiante y pide el código a tu profesor. Si olvidaste tu contraseña, todavía no puedes restablecerla desde esta pantalla.</p>
+    <form method="dialog">
+        <button type="submit" autofocus>Cerrar</button>
+    </form>
+</dialog>
 
 <section id="access" class="access-screen" aria-label="Acceso a Study Hub" hidden>
     <div class="access-card">
@@ -172,6 +206,11 @@
                 <button type="button" onclick="showAccessMode('register')">Regístrate</button>
             </p>
         </form>
+        <nav class="public-links" aria-label="Información de Study Hub">
+            <button type="button" aria-haspopup="dialog" onclick="document.getElementById('termsInfo').showModal()">Términos de uso</button>
+            <button type="button" aria-haspopup="dialog" onclick="document.getElementById('privacyInfo').showModal()">Privacidad</button>
+            <button type="button" aria-haspopup="dialog" onclick="document.getElementById('accessHelp').showModal()">Ayuda</button>
+        </nav>
     </div>
 </section>
 
