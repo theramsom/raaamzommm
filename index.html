@@ -27,7 +27,6 @@
         <span class="depth-orb orb-distant-bottom"></span>
     </div>
     <nav class="landing-actions" aria-label="Acceso a cuentas">
-        <button class="landing-action landing-action-secondary" type="button" onclick="showAccessMode('register')">Registrarse</button>
         <button class="landing-action landing-action-primary" type="button" onclick="showAccessMode('login')">Iniciar sesión</button>
     </nav>
 
@@ -39,7 +38,10 @@
             </div>
             <h1>Study Hub</h1>
             <p class="landing-description">Tus tareas, tu estudio y tu progreso en un solo lugar.</p>
-            <button class="enter" onclick="enterApp()">Ingresar</button>
+            <div class="landing-cta">
+                <button class="enter" type="button" onclick="enterApp()">Crear cuenta</button>
+                <button class="landing-action landing-action-secondary" type="button" aria-haspopup="dialog" onclick="document.getElementById('studyPreview').showModal()">Ver ejemplo</button>
+            </div>
             <nav class="public-links" aria-label="Información de Study Hub">
                 <button type="button" aria-haspopup="dialog" onclick="document.getElementById('termsInfo').showModal()">Términos de uso</button>
                 <button type="button" aria-haspopup="dialog" onclick="document.getElementById('privacyInfo').showModal()">Privacidad</button>
@@ -47,14 +49,29 @@
             </nav>
         </div>
         <aside class="vcci-companion" aria-label="Un mensaje de VCCI AI">
-            <p class="vcci-message">Cada intento cuenta.<br>Hoy puedes llegar más lejos.</p>
+            <p class="vcci-message" role="status"><span id="vcciMessage">Cada intento cuenta. Hoy puedes llegar más lejos.</span></p>
             <figure class="vcci-figure">
-                <img src="assets/VCCI%20AI.svg" alt="Átomo con tres órbitas" width="180" height="180">
+                <button id="vcciButton" class="vcci-button" type="button" aria-label="Pedirle otra frase a VCCI AI">
+                    <img src="assets/VCCI%20AI.svg" alt="" width="180" height="180">
+                </button>
                 <figcaption>VCCI AI</figcaption>
             </figure>
         </aside>
     </div>
 </section>
+
+<dialog class="public-info study-preview" id="studyPreview" aria-labelledby="studyPreviewTitle">
+    <h2 id="studyPreviewTitle">Tu panel de estudio</h2>
+    <p>Así se vería un día de estudio con datos de ejemplo.</p>
+    <dl class="study-preview-list">
+        <div><dt>Próxima tarea</dt><dd>Resolver ejercicios de fracciones · Mañana</dd></div>
+        <div><dt>Práctica de Matemáticas</dt><dd>8 de 10 respuestas correctas</dd></div>
+        <div><dt>Progreso de hoy</dt><dd>2 de 3 tareas completadas · 35 min de estudio</dd></div>
+    </dl>
+    <form method="dialog">
+        <button type="submit" autofocus>Cerrar</button>
+    </form>
+</dialog>
 
 <dialog class="public-info" id="termsInfo" aria-labelledby="termsInfoTitle">
     <h2 id="termsInfoTitle">Términos de uso</h2>
@@ -68,7 +85,7 @@
 
 <dialog class="public-info" id="privacyInfo" aria-labelledby="privacyInfoTitle">
     <h2 id="privacyInfoTitle">Privacidad</h2>
-    <p>Las cuentas, clases, prácticas y registros de actividad se guardan en el servicio de Study Hub. El servicio almacena un hash de tu contraseña. Las tareas y la pizarra se guardan en este navegador.</p>
+    <p>Las cuentas, clases, prácticas, tareas y registros de actividad se guardan en el servicio de Study Hub. El servicio almacena un hash de tu contraseña. La pizarra se guarda en este navegador.</p>
     <p>Al consultar VCCI AI se envían los mensajes y archivos de la consulta a OpenAI. Retira los nombres y demás datos personales de los trabajos antes de adjuntarlos.</p>
     <p>En Perfil puedes editar o eliminar tu cuenta. En el panel de estudio también puedes exportar una copia de tus datos del navegador.</p>
     <form method="dialog">
@@ -1173,7 +1190,7 @@
                 <p
                     class="muted"
                     style="margin-top:12px;">
-                    Restaurar reemplaza los datos locales de Study Hub en este navegador; no modifica las clases compartidas.
+                    Restaurar reemplaza los datos locales de este navegador. Las tareas de tu cuenta que aún falten se añaden al volver a entrar.
                 </p>
 
             </div>
@@ -1269,7 +1286,7 @@
 
         <div class="form">
 
-            <label>Nombre</label>
+            <label for="taskName">Nombre</label>
 
             <input
                 id="taskName"
@@ -1280,7 +1297,7 @@
 
         <div class="form">
 
-            <label>Materia</label>
+            <label for="taskSubject">Materia</label>
 
             <select id="taskSubject">
 
@@ -1298,7 +1315,7 @@
 
         <div class="form">
 
-            <label>Fecha</label>
+            <label for="taskDate">Fecha</label>
 
             <input
                 id="taskDate"

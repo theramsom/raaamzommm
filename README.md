@@ -59,9 +59,11 @@ proveedor no consumen el cupo.
   respuestas esperadas y corregir ejercicios o mini exámenes. Los materiales y
   la última corrección de cada materia se guardan por cuenta. Las preguntas de
   un archivo adjunto se añaden desde el editor.
-- Las tareas y la pizarra se guardan en el navegador. Las anotaciones de horas
-  anteriores se conservan en las copias de seguridad del perfil. El gráfico
-  actual muestra los intervalos medidos automáticamente.
+- Las tareas se guardan por cuenta en SQLite y están disponibles desde cualquier
+  navegador conectado al mismo servidor. Al entrar se incorporan las tareas
+  guardadas localmente para esa cuenta. La pizarra se guarda en el navegador.
+  Las anotaciones de horas anteriores se conservan en las copias de seguridad
+  del perfil. El gráfico actual muestra los intervalos medidos automáticamente.
 - Las cuentas creadas antes de este cambio eran locales: **no se importan
   automáticamente**. Debes registrarlas una vez en el nuevo servidor. Sus datos
   antiguos no se borran, pero quedan vinculados al identificador local anterior.

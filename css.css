@@ -2453,17 +2453,21 @@ select:focus-visible{
 #landing .landing-action{font-size:14px;padding:12px 20px;border-radius:12px;border-color:#ddd;}
 #landing .landing-action-secondary{background:#ffffffb3;color:#333;}
 #landing .landing-action-primary{background:#191919;color:#fff;border-color:#191919;}
-.landing-content{display:grid;grid-template-columns:1.3fr 1fr;align-items:center;gap:clamp(24px,5vw,70px);width:100%;max-width:1100px;}
+.landing-content{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);align-items:center;gap:clamp(24px,5vw,70px);width:100%;min-width:0;max-width:1100px;}
 #landing .cover{width:auto;margin:0;padding:clamp(30px,4.5vw,62px) clamp(24px,3.5vw,48px);text-align:left;border:1px solid #dedede;border-radius:28px;background:#ffffffed;box-shadow:0 18px 55px #00000006,inset 0 1px 0 #fff;backdrop-filter:none;}
 #landing .cover small{padding:0;background:none;border:0;color:#777;font-size:13px;letter-spacing:2.5px;}
 #landing .cover h1{font-family:Arial,Helvetica,sans-serif;font-size:clamp(48px,6vw,80px);font-weight:700;letter-spacing:-4px;color:#191919;line-height:1.12;margin:20px 0 18px;white-space:nowrap;}
 #landing .cover .landing-description{max-width:330px;margin:0 0 28px;color:#666;font-size:17px;line-height:1.75;}
 #landing .enter{display:inline-block;margin:0;padding:15px 38px;background:#191919;border-radius:12px;font-size:16px;box-shadow:0 5px 14px #0000000c;}
 #landing .enter:hover,#landing .landing-action-primary:hover{background:#383838;}
+.landing-cta{display:flex;flex-wrap:wrap;align-items:center;gap:10px;}
+#landing .landing-cta .landing-action{min-height:44px;}
 .vcci-companion{display:flex;flex-direction:column;align-items:center;gap:18px;min-width:0;}
-.vcci-message{position:relative;max-width:290px;padding:17px 22px;border:1px solid #e0e0e0;border-radius:18px;background:#fff;color:#444;font-family:"Times New Roman",Times,serif;font-style:italic;font-size:19px;text-align:center;line-height:1.6;box-shadow:0 6px 20px #00000003;}
+.vcci-message{position:relative;width:min(100%,290px);display:grid;place-items:center;padding:17px 22px;border:1px solid #e0e0e0;border-radius:18px;background:#fff;color:#444;font-family:"Times New Roman",Times,serif;font-style:italic;font-size:19px;text-align:center;line-height:1.6;box-shadow:0 6px 20px #00000003;}
+.vcci-message span{display:grid;align-items:center;min-height:2lh;}
 .vcci-message::after{content:"";position:absolute;bottom:-7px;left:calc(50% - 7px);width:12px;height:12px;background:#fff;border-right:1px solid #e0e0e0;border-bottom:1px solid #e0e0e0;transform:rotate(45deg);}
 .vcci-figure{display:grid;justify-items:center;gap:6px;margin:0;}
+.vcci-button{padding:0;border:0;border-radius:50%;background:transparent;}
 .vcci-figure img{display:block;width:min(220px,42vw,34svh);height:auto;animation:vcciFloat 5s ease-in-out infinite;}
 .vcci-figure figcaption{color:#3730a3;font-size:14px;font-weight:700;letter-spacing:.16em;}
 @keyframes vcciFloat{
@@ -2478,11 +2482,12 @@ select:focus-visible{
     #landing{padding:88px 22px 24px;}
     #landing .landing-actions{top:20px;left:12px;right:12px;justify-content:center;gap:6px;}
     #landing .landing-action{font-size:clamp(11px,3.5vw,14px);padding:10px clamp(7px,3vw,14px);}
-    .landing-content{grid-template-columns:1fr;gap:26px;}
+    .landing-content{grid-template-columns:minmax(0,1fr);gap:26px;}
     #landing .cover{text-align:center;padding:24px 20px;border-radius:24px;}
+    .landing-cta{justify-content:center;}
     .landing-brand{justify-content:center;}
     .landing-brand .study-hub-icon{width:40px;height:40px;}
-    #landing .cover h1{font-size:clamp(48px,12vw,72px);letter-spacing:-3px;margin:12px 0 22px;}
+    #landing .cover h1{font-size:clamp(36px,12vw,72px);letter-spacing:-3px;margin:12px 0 22px;white-space:normal;}
     #landing .cover .landing-description{margin:0 auto 20px;font-size:16px;line-height:1.6;}
     .vcci-companion{gap:12px;}
     .vcci-figure img{width:min(52vw,24svh,180px);}
@@ -2491,7 +2496,7 @@ select:focus-visible{
 @media(max-width:650px) and (max-height:740px){
     #landing{padding-top:76px;padding-bottom:16px;}
     #landing .cover{padding:20px;}
-    #landing .cover h1{font-size:44px;margin:10px 0 12px;}
+    #landing .cover h1{font-size:clamp(36px,12vw,44px);margin:10px 0 12px;}
     .landing-content{gap:18px;}
     .vcci-figure img{width:min(52vw,18svh);}
     .vcci-message{padding:9px 18px;line-height:1.45;}
@@ -2544,6 +2549,29 @@ select:focus-visible{
 .public-info h2{margin:0 0 14px;}
 .public-info p{margin:0 0 14px;line-height:1.6;}
 .public-info form{display:flex;justify-content:flex-end;}
+
+.study-preview-list{
+    display:grid;
+    gap:8px;
+    margin:0 0 20px;
+}
+
+.study-preview-list div{
+    padding:12px 14px;
+    border:1px solid #dedede;
+    border-radius:12px;
+    background:#f7f7f7;
+}
+
+.study-preview-list dt{
+    margin-bottom:4px;
+    font-weight:700;
+}
+
+.study-preview-list dd{
+    color:#484848;
+    line-height:1.5;
+}
 
 .public-info button{
     min-height:44px;

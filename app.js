@@ -91,6 +91,8 @@ let historyIndex = 0;
 let currentFilter = "all";
 
 let tasks = [];
+const taskRequests = new Set();
+let draftTaskId = null;
 
 let chartWeekOffset = 0;
 let recordedStudy = {byDay:{}, totalMs:0};
@@ -229,11 +231,22 @@ function exportBackup(){
 
     try{
 
+        const entries = new Map(getStudyHubStorageEntries());
+        for(let index = 0; index < localStorage.length; index++){
+            const cacheKey = localStorage.key(index);
+            if(/^study_[\w-]+_tasks_synced$/.test(cacheKey)){
+                const key = cacheKey.replace(/_synced$/, "");
+                const saved = readJSON(cacheKey, []);
+                const local = readJSON(key, []);
+                const merged = new Map([...local, ...saved].map(task => [String(task.id), task]));
+                entries.set(key, JSON.stringify([...merged.values()]));
+            }
+        }
         const backup = {
             format:BACKUP_FORMAT,
             version:BACKUP_VERSION,
             createdAt:new Date().toISOString(),
-            data:getStudyHubStorageEntries()
+            data:[...entries]
         };
 
         const file = new Blob(
@@ -423,8 +436,8 @@ function loadUserData(){
 
     tasks =
         readJSON(
-            accountKey("tasks"),
-            []
+            accountKey("tasks_synced"),
+            readJSON(accountKey("tasks"), [])
         );
 
     boardData =
@@ -443,6 +456,12 @@ document.addEventListener(
     "DOMContentLoaded",
     async () => {
 
+        setupVcciCompanion();
+        window.addEventListener("focus", () => {
+            if(document.getElementById("app").classList.contains("active")){
+                syncTasks();
+            }
+        });
         setupNavigation();
         setupStudyTracking();
 
@@ -504,6 +523,82 @@ document.addEventListener(
     }
 );
 
+function setupVcciCompanion(){
+    const button = document.getElementById("vcciButton");
+    const message = document.getElementById("vcciMessage");
+    const phrases = [
+        "Cada intento cuenta. Hoy puedes llegar más lejos.",
+        "Una buena pregunta puede cambiarlo todo.",
+        "Empieza por lo fácil. El resto se aclara en el camino.",
+        "Si cuesta, vamos paso a paso.",
+        "Haz una pausa y vuelve con una idea nueva.",
+        "Tu curiosidad también hace la tarea.",
+        "Intenta explicarlo con tus propias palabras.",
+        "Un error puede darte justo la pista que faltaba.",
+        "Diez minutos de estudio también cuentan.",
+        "Prueba un ejemplo. A veces ahí se entiende todo.",
+        "Celebra eso que hoy ya sabes hacer.",
+        "Lo que practicas hoy, mañana sale más fácil.",
+        "¿Y si lo dibujas? Dale otra forma a la idea.",
+        "Cada cosa que aprendes abre una pregunta nueva."
+    ];
+    const limaDate = new Intl.DateTimeFormat("en", {
+        timeZone: "America/Lima",
+        year: "numeric",
+        month: "numeric",
+        day: "numeric"
+    });
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let currentDay;
+    let phraseIndex;
+    let jump;
+    let reveal;
+
+    function showPhrase(animate = false){
+        reveal?.cancel();
+        message.textContent = phrases[phraseIndex];
+        if(animate && !reducedMotion.matches){
+            reveal = message.animate([
+                { opacity: 0, transform: "translateY(7px)", filter: "blur(3px)" },
+                { opacity: 1, transform: "translateY(0)", filter: "blur(0)" }
+            ], { duration: 340, easing: "ease-out" });
+        }
+    }
+
+    function updateDailyPhrase(){
+        const { year, month, day } = Object.fromEntries(
+            limaDate.formatToParts().map(({ type, value }) => [type, Number(value)])
+        );
+        const dayNumber = Date.UTC(year, month - 1, day) / 86400000;
+        if(dayNumber === currentDay) return;
+
+        const animate = currentDay !== undefined;
+        currentDay = dayNumber;
+        phraseIndex = dayNumber % phrases.length;
+        showPhrase(animate);
+    }
+
+    updateDailyPhrase();
+    window.setInterval(updateDailyPhrase, 30000);
+    document.addEventListener("visibilitychange", updateDailyPhrase);
+
+    button.addEventListener("click", () => {
+        updateDailyPhrase();
+        phraseIndex = (phraseIndex + 1) % phrases.length;
+        showPhrase(true);
+
+        jump?.cancel();
+        if(!reducedMotion.matches){
+            jump = button.animate([
+                { transform: "translateY(0) scale(1)", easing: "ease-out" },
+                { transform: "translateY(-23px) scale(.97, 1.04)", offset: .42, easing: "ease-in" },
+                { transform: "translateY(0) scale(1.06, .94)", offset: .78, easing: "ease-out" },
+                { transform: "translateY(0) scale(1)" }
+            ], { duration: 460 });
+        }
+    });
+}
+
 
 /* =========================
    ENTRAR
@@ -552,6 +647,7 @@ function enterApp(){
         : "Planifica tus pendientes y lleva un registro de tus sesiones de estudio.";
     app.classList.add("active");
     showPage("home", true);
+    syncTasks();
     trackingAccount = String(account.id);
     refreshStudyTime();
 }
@@ -942,18 +1038,53 @@ function toggleMenu(){
    TAREAS
 ========================= */
 
-function saveTasks(){
+async function syncTasks(change){
+    const accountId = verifiedAccountId;
+    if(!accountId) return false;
+    if(taskRequests.has(accountId)){
+        if(change) toast("Espera a que terminen de sincronizarse las tareas.");
+        return false;
+    }
 
-    writeJSON(
-        accountKey("tasks"),
-        tasks
-    );
+    const legacyKey = accountKey("tasks");
+    const cacheKey = accountKey("tasks_synced");
+    taskRequests.add(accountId);
+    try{
+        const local = readJSON(legacyKey, null);
+        let result;
+        if(Array.isArray(local) && local.length){
+            result = await authRequest("tasks", "POST", {
+                accountId,
+                tasks:local.map(task => ({...task, id:String(task.id)}))
+            });
+        }
+        if(change && verifiedAccountId === accountId){
+            result = await authRequest(change.path, change.method, {...change.body, accountId});
+        }
+        if(!result) result = await authRequest("tasks");
+        if(result.accountId !== accountId || verifiedAccountId !== accountId) return false;
 
+        tasks = result.tasks;
+        try{
+            writeJSON(cacheKey, tasks);
+            localStorage.removeItem(legacyKey);
+        }catch(error){
+            console.warn("No se pudo guardar la copia local de las tareas.", error);
+        }
+        renderAll();
+        return true;
+    }catch(error){
+        if(verifiedAccountId === accountId) toast(error.message);
+        return false;
+    }finally{
+        taskRequests.delete(accountId);
+    }
 }
 
 
 function openTask(){
 
+    draftTaskId = crypto.randomUUID();
     document
         .getElementById("taskModal")
         .classList.add("open");
@@ -970,7 +1101,7 @@ function closeTask(){
 }
 
 
-function createTask(){
+async function createTask(){
 
     const name =
         document
@@ -988,9 +1119,8 @@ function createTask(){
 
     }
 
-    tasks.push({
-
-        id:Date.now(),
+    const task = {
+        id:draftTaskId,
 
         name:name,
 
@@ -1006,11 +1136,9 @@ function createTask(){
 
         completed:false
 
-    });
-
-    saveTasks();
-
-    renderAll();
+    };
+    const saved = await syncTasks({path:"tasks", method:"POST", body:{tasks:[task]}});
+    if(!saved) return;
 
     document.getElementById(
         "taskName"
@@ -1029,47 +1157,22 @@ function createTask(){
 }
 
 
-function toggleTask(id){
-
-    tasks =
-        tasks.map(task => {
-
-            if(task.id === id){
-
-                return {
-                    ...task,
-                    completed:
-                        !task.completed
-                };
-
-            }
-
-            return task;
-
+async function toggleTask(id){
+    const task = tasks.find(item => String(item.id) === id);
+    if(task){
+        await syncTasks({
+            path:`tasks/${id}`,
+            method:"PATCH",
+            body:{completed:!task.completed}
         });
-
-    saveTasks();
-
-    renderAll();
-
+    }
 }
 
 
-function deleteTask(id){
-
-    tasks =
-        tasks.filter(
-            task => task.id !== id
-        );
-
-    saveTasks();
-
-    renderAll();
-
-    toast(
-        "Tarea eliminada."
-    );
-
+async function deleteTask(id){
+    if(await syncTasks({path:`tasks/${id}`, method:"DELETE"})){
+        toast("Tarea eliminada.");
+    }
 }
 
 
@@ -1110,6 +1213,8 @@ function sortTasks(list){
 ========================= */
 
 function taskHTML(task){
+    const id = JSON.stringify(String(task.id));
+    if(!/^[0-9]{1,16}$|^[a-f0-9-]{36}$/.test(String(task.id))) return "";
 
     const safeName =
         escapeHTML(task.name);
@@ -1123,7 +1228,8 @@ function taskHTML(task){
 
             <button
                 class="check ${task.completed ? "done" : ""}"
-                onclick="toggleTask(${task.id})">
+                aria-label="${task.completed ? "Marcar como pendiente" : "Marcar como completada"}"
+                onclick='toggleTask(${id})'>
 
                 ${task.completed ? "✓" : ""}
 
@@ -1155,7 +1261,8 @@ function taskHTML(task){
 
             <button
                 class="delete"
-                onclick="deleteTask(${task.id})">
+                aria-label="Eliminar tarea"
+                onclick='deleteTask(${id})'>
 
                 ×
 
@@ -2435,6 +2542,7 @@ async function deleteCurrentAccount(){
 
     const keysToDelete = [
         prefix + "tasks",
+        prefix + "tasks_synced",
         prefix + "hours",
         prefix + "activity",
         prefix + "board"

@@ -1,4 +1,4 @@
-"""Tiempo activo y práctica de las cuentas de estudiante y personales."""
+"""Tareas, tiempo activo y práctica de las cuentas de estudiante y personales."""
 from datetime import datetime, timezone
 from decimal import Decimal
 from io import BytesIO
@@ -40,6 +40,16 @@ def answers_match(answer, expected):
 def add_study_routes(app, db, current_user, body, fail):
     with app.app_context():
         db().executescript("""
+            CREATE TABLE IF NOT EXISTS study_tasks (
+                account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                subject TEXT NOT NULL,
+                date TEXT NOT NULL,
+                completed INTEGER NOT NULL,
+                deleted INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (account_id, id)
+            );
             CREATE TABLE IF NOT EXISTS study_intervals (
                 account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
                 day TEXT NOT NULL,
@@ -90,6 +100,73 @@ def add_study_routes(app, db, current_user, body, fail):
         if not isinstance(value, str) or not 1 <= len(value.strip()) <= limit:
             raise ValueError(message)
         return value.strip()
+
+    def task_list(account_id):
+        rows = db().execute("""
+            SELECT id,name,subject,date,completed FROM study_tasks
+            WHERE account_id=? AND deleted=0
+            ORDER BY rowid
+        """, (account_id,)).fetchall()
+        return jsonify(accountId=account_id,
+                       tasks=[dict(row, completed=bool(row["completed"])) for row in rows])
+
+    @app.route("/api/auth/tasks", methods=["GET", "POST"])
+    def tasks():
+        account_id, error = learning_account()
+        if error:
+            return error
+        if request.method == "POST":
+            data = body()
+            if data.get("accountId") != account_id:
+                return fail("Tu sesión cambió. Vuelve a ingresar.", 409)
+            items = data.get("tasks")
+            if not isinstance(items, list):
+                return fail("La lista de tareas no es válida.", 400)
+            records = []
+            for item in items:
+                if not isinstance(item, dict):
+                    return fail("La tarea no es válida.", 400)
+                task_id, name, subject, date, completed = (
+                    item.get(key) for key in ("id", "name", "subject", "date", "completed")
+                )
+                if (not isinstance(task_id, str) or not re.fullmatch(r"[0-9]{1,16}|[a-f0-9-]{36}", task_id)
+                        or not isinstance(name, str) or not name.strip()
+                        or not isinstance(subject, str)
+                        or not isinstance(date, str) or (date and not re.fullmatch(r"[0-9]{4,6}-[0-9]{2}-[0-9]{2}", date))
+                        or type(completed) is not bool):
+                    return fail("Revisa los datos de la tarea.", 400)
+                records.append((account_id, task_id, name.strip(), subject, date, completed))
+            # Las tareas ya sincronizadas, incluidas las eliminadas, conservan su estado.
+            with db():
+                db().executemany("""
+                    INSERT INTO study_tasks(account_id,id,name,subject,date,completed)
+                    VALUES (?,?,?,?,?,?) ON CONFLICT(account_id,id) DO NOTHING
+                """, records)
+        return task_list(account_id)
+
+    @app.route("/api/auth/tasks/<task_id>", methods=["PATCH", "DELETE"])
+    def change_task(task_id):
+        account_id, error = learning_account()
+        if error:
+            return error
+        data = body()
+        if data.get("accountId") != account_id:
+            return fail("Tu sesión cambió. Vuelve a ingresar.", 409)
+        with db():
+            if request.method == "DELETE":
+                db().execute("""
+                    UPDATE study_tasks SET deleted=1, name='', subject='', date='', completed=0
+                    WHERE account_id=? AND id=? AND deleted=0
+                """, (account_id, task_id))
+            else:
+                completed = data.get("completed")
+                if type(completed) is not bool:
+                    return fail("El estado de la tarea no es válido.", 400)
+                db().execute("""
+                    UPDATE study_tasks SET completed=?
+                    WHERE account_id=? AND id=? AND deleted=0
+                """, (completed, account_id, task_id))
+        return task_list(account_id)
 
     def activity_summary(account_id):
         by_day = dict(db().execute("""

@@ -48,6 +48,34 @@ class AccountsTest(unittest.TestCase):
         self.assertTrue(stored.startswith("scrypt:"))
         self.assertNotIn(self.payload["password"], stored)
 
+    def test_tasks_sync_across_sessions_and_preserve_deletions(self):
+        account = self.register()
+        other_browser = create_app(self.path).test_client()
+        stranger = self.app.test_client()
+        self.assertEqual(stranger.get("/api/auth/tasks").status_code, 401)
+        self.login()
+        self.login(other_browser)
+        base = "/api/auth/tasks"
+        task = dict(id="1710000000000", name="Repasar fracciones", subject="Matemáticas",
+                    date="", completed=False)
+        data = dict(accountId=account["id"], tasks=[task])
+        self.assertEqual(self.client.post(base, json=data).json["tasks"], [task])
+        self.assertEqual(other_browser.get(base).json["tasks"], [task])
+
+        url = f"{base}/{task['id']}"
+        completed = other_browser.patch(url, json=dict(accountId=account["id"], completed=True))
+        self.assertTrue(completed.json["tasks"][0]["completed"])
+        self.assertTrue(self.client.post(base, json=data).json["tasks"][0]["completed"])
+
+        self.payload["email"] = "otra-cuenta@example.test"
+        other_account = self.register(stranger)
+        self.login(stranger)
+        self.assertEqual(stranger.post(base, json=data).status_code, 409)
+        self.assertEqual(stranger.delete(url, json=dict(accountId=other_account["id"])).json["tasks"], [])
+        self.assertTrue(self.client.get(base).json["tasks"][0]["completed"])
+        self.assertEqual(other_browser.delete(url, json=dict(accountId=account["id"])).json["tasks"], [])
+        self.assertEqual(self.client.post(base, json=data).json["tasks"], [])
+
     def test_session_persists_but_logout_revokes_it(self):
         self.register()
         response = self.login()

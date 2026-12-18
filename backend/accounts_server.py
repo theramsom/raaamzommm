@@ -117,6 +117,8 @@ def create_app(database=None):
             limit = 16 * 1024
             if request.path == "/api/auth/ai/chat":
                 limit = 128 * 1024
+            elif request.path == "/api/auth/tasks" and request.method == "POST":
+                limit = app.config["MAX_CONTENT_LENGTH"]
             elif request.path.startswith("/api/auth/classes/") and request.path.endswith("/assignments"):
                 limit = 32 * 1024
             if not uploading and request.content_length is not None and request.content_length > limit:
