@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: study-hub
+    runtime: python
+    plan: 0.5c-512mb
+    numInstances: 1
+    buildCommand: python -m pip install -r backend/requirements.txt
+    startCommand: python study_hub.py --render
+    healthCheckPath: /api/health
+    autoDeployTrigger: "off"
+    disk:
+      name: study-hub-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: STUDY_ACCOUNTS_DB
+        value: /var/data/accounts.sqlite3

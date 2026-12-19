@@ -10,7 +10,7 @@ from urllib.error import HTTPError, URLError
 from uuid import uuid4
 
 from accounts_server import COOKIE, create_app
-from study_hub import create_local_app
+from study_hub import create_hosted_app, create_local_app
 from werkzeug.test import Client
 
 
@@ -359,6 +359,48 @@ class AccountsTest(unittest.TestCase):
         for _ in range(20):
             self.client.post("/api/auth/login", json=dict(email="x", password="wrong"))
         self.assertEqual(self.client.post("/api/auth/login", json=self.payload).status_code, 429)
+
+    def test_hosted_health_and_sessions_use_the_public_origin(self):
+        with patch.dict("os.environ", {
+            "RENDER_EXTERNAL_HOSTNAME": "study-hub.onrender.com",
+            "STUDY_PUBLIC_HOSTS": "study.example.com",
+            "STUDY_ACCOUNTS_DB": str(self.path),
+        }):
+            hosted = Client(create_hosted_app())
+        origin = "https://study-hub.onrender.com"
+        self.assertEqual(hosted.get("/", base_url=origin, buffered=True).status_code, 200)
+        health = hosted.get("/api/health", base_url="https://study.example.com")
+        self.assertEqual(health.json, {"ok": True})
+        self.assertEqual(health.headers["Cache-Control"], "no-store")
+        for path in ("/", "/api/health"):
+            self.assertEqual(hosted.get(path, base_url="https://unknown.example").status_code, 400)
+        register = hosted.post("/api/auth/register", base_url=origin,
+                               headers={"Origin": origin}, json=self.payload)
+        self.assertEqual(register.status_code, 201)
+        login = hosted.post("/api/auth/login", base_url=origin,
+                            headers={"Origin": origin}, json=self.payload)
+        self.assertEqual(login.status_code, 200)
+        cookie = hosted.get_cookie(COOKIE, domain="study-hub.onrender.com", path="/api/auth")
+        self.assertTrue(cookie.secure)
+        self.assertTrue(cookie.http_only)
+        self.assertEqual(hosted.get("/api/auth/me", base_url=origin).status_code, 200)
+
+    def test_hosted_login_limit_allows_multiple_accounts_on_one_network(self):
+        hosted = create_app(self.path, public_hosts=["study-hub.onrender.com"]).test_client()
+        origin = "https://study-hub.onrender.com"
+        for number in range(40):
+            response = hosted.post("/api/auth/login", base_url=origin,
+                                   json={"email": f"student{number}@example.test", "password": ""})
+            self.assertEqual(response.status_code, 401)
+        for _ in range(20):
+            response = hosted.post("/api/auth/login", base_url=origin,
+                                   json={"email": "same@example.test", "password": ""})
+            self.assertEqual(response.status_code, 401)
+        blocked = hosted.post("/api/auth/login", base_url=origin,
+                              json={"email": "same@example.test", "password": ""})
+        self.assertEqual(blocked.status_code, 429)
+        another = hosted.post("/api/auth/login", base_url=origin, json=self.payload)
+        self.assertEqual(another.status_code, 401)
 
 
 if __name__ == "__main__":

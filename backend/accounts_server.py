@@ -25,16 +25,18 @@ else:
 ROOT = Path(__file__).resolve().parent.parent
 SESSION_SECONDS = 30 * 24 * 60 * 60
 COOKIE = "study_session"
+MAX_REQUEST_BYTES = 8 * 1024 * 1024 + 64 * 1024
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]")
 
 
-def create_app(database=None):
+def create_app(database=None, *, public_hosts=()):
     app = Flask(__name__, static_folder=None)
     app.config.update(
         DATABASE=str(database or os.environ.get("STUDY_ACCOUNTS_DB") or
                      ROOT / "backend" / "data" / "accounts.sqlite3"),
-        MAX_CONTENT_LENGTH=8 * 1024 * 1024 + 64 * 1024,
-        TRUSTED_HOSTS=["localhost", "127.0.0.1", "[::1]"],
-        COOKIE_SECURE=os.environ.get("STUDY_COOKIE_SECURE", "0") == "1",
+        MAX_CONTENT_LENGTH=MAX_REQUEST_BYTES,
+        TRUSTED_HOSTS=[*LOCAL_HOSTS, *public_hosts],
+        COOKIE_SECURE=bool(public_hosts) or os.environ.get("STUDY_COOKIE_SECURE", "0") == "1",
     )
     Path(app.config["DATABASE"]).parent.mkdir(parents=True, exist_ok=True)
 
@@ -125,13 +127,23 @@ def create_app(database=None):
                 return fail("La solicitud es demasiado grande.", 413)
         if request.path in ("/api/auth/register", "/api/auth/login") and request.method == "POST":
             now = int(time.time())
+            address = request.remote_addr or "unknown"
+            limits = [(address, 120 if public_hosts else 20)]
+            if public_hosts:
+                data = request.get_json(silent=True)
+                email = data.get("email") if isinstance(data, dict) else None
+                if isinstance(email, str) and 0 < len(email) <= 254:
+                    email_key = hashlib.sha256(email.strip().lower().encode("utf-8", errors="surrogatepass")).hexdigest()
+                    limits.append((f"account:{address}:{email_key}", 20))
             with db():
                 db().execute("DELETE FROM auth_attempts WHERE created_at<?", (now - 900,))
-                count = db().execute("SELECT COUNT(*) FROM auth_attempts WHERE ip=?",
-                                     (request.remote_addr,)).fetchone()[0]
-                if count >= 20:
-                    return fail("Demasiados intentos. Espera 15 minutos e inténtalo de nuevo.", 429)
-                db().execute("INSERT INTO auth_attempts VALUES (?,?)", (request.remote_addr, now))
+                for key, limit in limits:
+                    count = db().execute("SELECT COUNT(*) FROM auth_attempts WHERE ip=?",
+                                         (key,)).fetchone()[0]
+                    if count >= limit:
+                        return fail("Demasiados intentos. Espera 15 minutos e inténtalo de nuevo.", 429)
+                db().executemany("INSERT INTO auth_attempts VALUES (?,?)",
+                                 ((key, now) for key, _ in limits))
 
     @app.after_request
     def response_headers(response):
@@ -154,6 +166,15 @@ def create_app(database=None):
     @app.errorhandler(ValueError)
     def invalid_value(error):
         return fail(str(error), 400)
+
+    @app.get("/api/health")
+    def health():
+        try:
+            db().execute("SELECT 1 FROM accounts LIMIT 1").fetchone()
+        except sqlite3.Error:
+            app.logger.exception("No se pudo consultar la base de datos de Study Hub.")
+            return jsonify(ok=False), 503
+        return jsonify(ok=True)
 
     @app.post("/api/auth/register")
     def register():

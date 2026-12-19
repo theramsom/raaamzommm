@@ -81,6 +81,28 @@ Pruebas del registro, persistencia, sesiones, perfiles y protecciones:
 Detalles de implementación: [hashes de Werkzeug](https://werkzeug.palletsprojects.com/en/stable/utils/#werkzeug.security.generate_password_hash)
 y [SQLite de Python](https://docs.python.org/3/library/sqlite3.html).
 
+## Publicar el piloto en Render
+
+El archivo `render.yaml` publica la portada y la API bajo el mismo enlace HTTPS
+de Render. Usa una instancia de pago con un disco persistente de 1 GB. SQLite
+queda en `/var/data/accounts.sqlite3` y conserva las cuentas y las clases entre
+reinicios y despliegues. Los cambios se despliegan manualmente desde el panel.
+
+1. Sube el código a la rama que conectarás a Render. Mantén `backend/.env` y
+   las bases locales fuera de Git.
+2. En Render, elige **New → Blueprint**, conecta el repositorio y revisa el
+   costo de la instancia y del disco antes de aplicar el plan.
+3. Abre la URL asignada por Render. Comprueba que `/api/health` responde
+   con `{"ok":true}` y que puedes crear una clase y entregar una práctica
+   desde dos dispositivos. Usa cuentas de prueba.
+
+El disco del primer despliegue empieza vacío. Las cuentas existentes en tu
+computadora siguen en la base local. La clave de VCCI AI es opcional y, si lo
+habilitas, debes agregar `OPENAI_API_KEY` en **Environment** del servicio.
+Si conectas un dominio propio, añade su nombre a `STUDY_PUBLIC_HOSTS`;
+separa varios nombres con comas. Render proporciona
+`RENDER_EXTERNAL_HOSTNAME` para permitir automáticamente la URL asignada.
+
 ---
 
 La descripción histórica a continuación corresponde a la versión anterior;
